@@ -11,6 +11,7 @@ Validation date: 2026-12-19. Version prepared: 1.2.0 (unreleased).
 | Current dependency audit | 84 external packages, zero known advisories reported |
 | Bandit medium/high checks | Passed for `src/lifeguard` and `scripts`; B104 excluded for the intentional container-gateway listener |
 | Actionlint 1.7.12 | Workflow syntax and expressions passed |
+| Gitleaks 8.30.1 | Implementation history scanned with redaction enabled; no leaks found |
 | Action input/argument tests | Literal quotes/shell-looking text preserved; invalid inputs rejected |
 | Real Action installer and verifier | Installed separate locked core environment; allowed case exited 0, denied case exited 1; output flags matched |
 | Wheel and sdist resources | Current control matrix, trust profiles and image pin included |

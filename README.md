@@ -81,7 +81,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Run Lifeguard verification
-        uses: shymonski-dev/Lifeguard@LIFEGUARD_REVIEWED_COMMIT
+        uses: shymonski-dev/Lifeguard@974a507f1e662b0da402001eb1af437a5dd9c377
         with:
           spec_path: examples/spec_local.json
           evidence_path: .lifeguard/evidence.jsonl
@@ -91,7 +91,7 @@ When live intelligence is enabled in your specification, add one provider key as
 
 ```yaml
       - name: Run Lifeguard verification
-        uses: shymonski-dev/Lifeguard@LIFEGUARD_REVIEWED_COMMIT
+        uses: shymonski-dev/Lifeguard@974a507f1e662b0da402001eb1af437a5dd9c377
         with:
           spec_path: spec.json
           evidence_path: .lifeguard/evidence.jsonl
