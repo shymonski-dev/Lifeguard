@@ -65,54 +65,70 @@ outputs:
 runs:
   using: composite
   steps:
+    - name: Validate inputs
+      shell: bash
+      env:
+        RUNNER_OS: ${{ runner.os }}
+        LIFEGUARD_ACTION_SPEC_PATH: ${{ inputs.spec_path }}
+        LIFEGUARD_ACTION_EVIDENCE_PATH: ${{ inputs.evidence_path }}
+        LIFEGUARD_ACTION_RUNTIME: ${{ inputs.runtime }}
+        LIFEGUARD_ACTION_REPO_PATH: ${{ inputs.repo_path }}
+        LIFEGUARD_ACTION_CHECKPOINT_DIR: ${{ inputs.checkpoint_dir }}
+        LIFEGUARD_ACTION_RESUME_CHECKPOINT: ${{ inputs.resume_checkpoint }}
+        LIFEGUARD_ACTION_APPROVED_BY: ${{ inputs.approved_by }}
+        LIFEGUARD_ACTION_APPROVAL_ID: ${{ inputs.approval_id }}
+        LIFEGUARD_ACTION_APPROVAL_NOTES: ${{ inputs.approval_notes }}
+        LIFEGUARD_ACTION_WORKING_DIRECTORY: ${{ inputs.working_directory }}
+        LIFEGUARD_ACTION_PYTHON_VERSION: ${{ inputs.python_version }}
+        LIFEGUARD_ACTION_INSTALL_GRAPH_RUNTIME: ${{ inputs.install_graph_runtime }}
+      run: |
+        set -euo pipefail
+        python3 "${GITHUB_ACTION_PATH}/scripts/action_runner.py" validate
+
     - name: Set up Python
-      uses: actions/setup-python@v5
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
       with:
         python-version: ${{ inputs.python_version }}
 
-    - name: Install Lifeguard
+    - name: Set up pinned uv
+      uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      with:
+        version: "0.14.0"
+        require-checksums: true
+        checksum: ${{ fromJSON('{"Linux-X64":"5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9","Linux-ARM64":"8c02faed8eca1fba99194a9ee56c4795ff78d894bb28559cc2898257d7a88fef","macOS-X64":"07fdb9ee2c47f75a690aa112499a47795d16f4d4c6003e1fb039d129a7f75f45","macOS-ARM64":"9f29a3f22aff771cb5695eb5e3f77e359177e6d09ea0278b0aa3928ec6b63fb1"}')[format('{0}-{1}', runner.os, runner.arch)] }}
+        enable-cache: false
+
+    - name: Install locked Lifeguard environment
       shell: bash
-      run: |
-        set -euo pipefail
-        python -m pip install --upgrade pip
-        if [ "${{ inputs.install_graph_runtime }}" = "true" ]; then
-          python -m pip install "${GITHUB_ACTION_PATH}[graph_runtime]"
-        else
-          python -m pip install "${GITHUB_ACTION_PATH}"
-        fi
+      env:
+        LIFEGUARD_ACTION_SPEC_PATH: ${{ inputs.spec_path }}
+        LIFEGUARD_ACTION_EVIDENCE_PATH: ${{ inputs.evidence_path }}
+        LIFEGUARD_ACTION_RUNTIME: ${{ inputs.runtime }}
+        LIFEGUARD_ACTION_REPO_PATH: ${{ inputs.repo_path }}
+        LIFEGUARD_ACTION_CHECKPOINT_DIR: ${{ inputs.checkpoint_dir }}
+        LIFEGUARD_ACTION_RESUME_CHECKPOINT: ${{ inputs.resume_checkpoint }}
+        LIFEGUARD_ACTION_APPROVED_BY: ${{ inputs.approved_by }}
+        LIFEGUARD_ACTION_APPROVAL_ID: ${{ inputs.approval_id }}
+        LIFEGUARD_ACTION_APPROVAL_NOTES: ${{ inputs.approval_notes }}
+        LIFEGUARD_ACTION_WORKING_DIRECTORY: ${{ inputs.working_directory }}
+        LIFEGUARD_ACTION_PYTHON_VERSION: ${{ inputs.python_version }}
+        LIFEGUARD_ACTION_INSTALL_GRAPH_RUNTIME: ${{ inputs.install_graph_runtime }}
+      run: python "${GITHUB_ACTION_PATH}/scripts/action_runner.py" install
 
     - name: Run verification
       id: verify
       shell: bash
-      working-directory: ${{ inputs.working_directory }}
-      run: |
-        set -euo pipefail
-        mkdir -p "$(dirname "${{ inputs.evidence_path }}")"
-
-        cmd=(lifeguard verify --spec "${{ inputs.spec_path }}" --evidence "${{ inputs.evidence_path }}" --runtime "${{ inputs.runtime }}")
-
-        if [ -n "${{ inputs.repo_path }}" ]; then
-          cmd+=(--repo "${{ inputs.repo_path }}")
-        fi
-        if [ -n "${{ inputs.checkpoint_dir }}" ]; then
-          cmd+=(--checkpoint-dir "${{ inputs.checkpoint_dir }}")
-        fi
-        if [ -n "${{ inputs.resume_checkpoint }}" ]; then
-          cmd+=(--resume-checkpoint "${{ inputs.resume_checkpoint }}")
-        fi
-        if [ -n "${{ inputs.approved_by }}" ]; then
-          cmd+=(--approved-by "${{ inputs.approved_by }}")
-        fi
-        if [ -n "${{ inputs.approval_id }}" ]; then
-          cmd+=(--approval-id "${{ inputs.approval_id }}")
-        fi
-        if [ -n "${{ inputs.approval_notes }}" ]; then
-          cmd+=(--approval-notes "${{ inputs.approval_notes }}")
-        fi
-
-        "${cmd[@]}"
-
-        {
-          echo "evidence_path=${{ inputs.evidence_path }}"
-          echo "verification_passed=true"
-        } >> "${GITHUB_OUTPUT}"
+      env:
+        LIFEGUARD_ACTION_SPEC_PATH: ${{ inputs.spec_path }}
+        LIFEGUARD_ACTION_EVIDENCE_PATH: ${{ inputs.evidence_path }}
+        LIFEGUARD_ACTION_RUNTIME: ${{ inputs.runtime }}
+        LIFEGUARD_ACTION_REPO_PATH: ${{ inputs.repo_path }}
+        LIFEGUARD_ACTION_CHECKPOINT_DIR: ${{ inputs.checkpoint_dir }}
+        LIFEGUARD_ACTION_RESUME_CHECKPOINT: ${{ inputs.resume_checkpoint }}
+        LIFEGUARD_ACTION_APPROVED_BY: ${{ inputs.approved_by }}
+        LIFEGUARD_ACTION_APPROVAL_ID: ${{ inputs.approval_id }}
+        LIFEGUARD_ACTION_APPROVAL_NOTES: ${{ inputs.approval_notes }}
+        LIFEGUARD_ACTION_WORKING_DIRECTORY: ${{ inputs.working_directory }}
+        LIFEGUARD_ACTION_PYTHON_VERSION: ${{ inputs.python_version }}
+        LIFEGUARD_ACTION_INSTALL_GRAPH_RUNTIME: ${{ inputs.install_graph_runtime }}
+      run: python "${GITHUB_ACTION_PATH}/scripts/action_runner.py" verify

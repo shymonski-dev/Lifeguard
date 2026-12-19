@@ -4,6 +4,8 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
+from .container_images import DEFAULT_SANDBOX_IMAGE
+
 from .docker_sandbox import (
     DockerSandboxError,
     DockerSandboxExecutor,
@@ -62,7 +64,7 @@ class ToolExecutionEngine:
         self._workspace_path = (workspace_path or Path.cwd()).resolve()
         self._image = image or os.getenv(
             "LIFEGUARD_RUNTIME_CONTAINER_IMAGE",
-            "cgr.dev/chainguard/python:latest-dev",
+            DEFAULT_SANDBOX_IMAGE,
         )
 
     def execute_spec_tools(

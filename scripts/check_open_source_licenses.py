@@ -28,7 +28,7 @@ def _check_package(name: str, keywords: tuple[str, ...]) -> tuple[bool, str]:
     except PackageNotFoundError:
         return False, f"{name}: package is not installed."
 
-    license_value = (package_metadata.get("License") or "").strip()
+    license_value = (package_metadata.get("License-Expression") or package_metadata.get("License") or "").strip()
     classifiers = package_metadata.get_all("Classifier") or []
     if _license_is_approved(license_value, list(classifiers), keywords):
         return True, f"{name}: approved license detected."

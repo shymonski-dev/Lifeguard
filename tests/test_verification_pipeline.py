@@ -1,4 +1,7 @@
 import json
+from dataclasses import replace
+
+import pytest
 
 from lifeguard.adapters import (
     AdapterActionResult,
@@ -105,6 +108,35 @@ def test_pipeline_passes_for_safe_spec(tmp_path) -> None:
     details = adversarial_events[-1]["details"]
     assert "artifact_path" in details
     assert "history_path" in details
+
+
+@pytest.mark.parametrize("network_enabled", (False, True))
+def test_pipeline_rejects_undeclared_network_targets(tmp_path, network_enabled) -> None:
+    spec = _base_spec("curl https://unapproved.example")
+    spec = replace(
+        spec,
+        tools=(replace(spec.tools[0], can_access_network=network_enabled),),
+        data_scope=replace(spec.data_scope, allowed_hosts=("approved.example",)),
+    )
+    report = default_pipeline(tmp_path / "events.jsonl").run(spec)
+
+    gate = next(item for item in report.results if item.name == "policy_execution_gate")
+    assert report.passed is False
+    assert gate.passed is False
+    assert ("disallowed hosts" if network_enabled else "network flag is disabled") in gate.message
+
+
+def test_pipeline_allows_declared_network_targets_without_executing_tools(tmp_path) -> None:
+    spec = _base_spec("curl https://approved.example")
+    spec = replace(
+        spec,
+        tools=(replace(spec.tools[0], can_access_network=True),),
+        data_scope=replace(spec.data_scope, allowed_hosts=("approved.example",)),
+    )
+    report = default_pipeline(tmp_path / "events.jsonl").run(spec)
+
+    assert report.passed is True
+    assert any(item.name == "policy_execution_gate" and item.passed for item in report.results)
 
 
 def test_pipeline_fails_on_secret_marker(tmp_path) -> None:

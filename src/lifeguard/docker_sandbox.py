@@ -9,6 +9,8 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Callable
 
+from .container_images import DEFAULT_SANDBOX_IMAGE
+
 
 class DockerSandboxError(RuntimeError):
     """Raised when hardened container execution fails."""
@@ -23,7 +25,7 @@ class DockerSandboxRequest:
     command: str
     workspace_path: Path
     runtime_environment: str
-    image: str = "cgr.dev/chainguard/python:latest-dev"
+    image: str = DEFAULT_SANDBOX_IMAGE
     read_paths: tuple[str, ...] = ()
     write_paths: tuple[str, ...] = ()
     network_enabled: bool = False
@@ -99,7 +101,7 @@ _DEFAULT_HARDENED_IMAGE_PREFIXES = ("cgr.dev/chainguard/",)
 _DEFAULT_SANDBOX_NETWORK = "bridge"
 _ALLOWED_SANDBOX_NETWORKS = {"bridge"}
 _BLOCKED_SANDBOX_NETWORKS = {"host"}
-_DEFAULT_SANDBOX_GATEWAY_IMAGE = "cgr.dev/chainguard/python:latest-dev"
+_DEFAULT_SANDBOX_GATEWAY_IMAGE = DEFAULT_SANDBOX_IMAGE
 _DEFAULT_EGRESS_ALLOWED_PORTS = "80,443"
 _GATEWAY_PROXY_ALIAS = "lifeguard-egress-gateway"
 _GATEWAY_PROXY_PORT = 3128

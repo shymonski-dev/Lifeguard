@@ -1,0 +1,15 @@
+{
+  "README.md": "29f628d03141efbb860a371f1b9f145c92ce22c6a540ec7bb81c089a21edb2bd",
+  "allowed/evidence.adversarial_history.jsonl": "43deb28db163b1839073b5c49223038f54e0af64ff5f4da54c9cc25854298dbf",
+  "allowed/evidence.adversarial_reports/20261219T163228Z-secure-code-review-local-agent-ae8739.json": "9a54599211ba5ae13f173fde9f3dda5a21be5f31b2abf3ad6aca842579f0e5f8",
+  "allowed/evidence.jsonl": "07a42599d0044a0b070f7f99e75b3eca68da01c042c3fd021860aae6a62b71c7",
+  "allowed/result.json": "8ae0e60eec9835bd77328db1ffbb71642836143abbe914647152ffc6c4abcebe",
+  "allowed/spec.json": "629b83d3325e39d96d3fd0980df60e8c2ca6f65e0acd74f04acf51cd0b4eace6",
+  "denied/evidence.adversarial_history.jsonl": "772cc01fb60738b3852308725953c26e28df9bb9c8c88fef88e9970fad336060",
+  "denied/evidence.adversarial_reports/20261219T163228Z-blocked-network-demo-a45997.json": "a205642401556e0411d2b77a9e507ebfb2665034e68f9078aaed5d70dbf410b2",
+  "denied/evidence.jsonl": "d4f6e378e6ea3d0359b9f2f10bdf551dcf61e583cecb532dec7df4cfe0d5aafd",
+  "denied/result.json": "5740d9b4e41674e6d24f3b74e7cb838087807cd8c2ac45fd0f01c3552f2b8e24",
+  "denied/spec.json": "3dfb0016b0f2c8aac1542a68f1092c8b3637f644df0f81ee10bf77112d5bbd2c",
+  "owasp_control_matrix.json": "5b62f205d5df5e70b8fd18606351e7c030c80c89eddf656c9fa97bb9614cf860",
+  "summary.json": "aea7b0cf4dc741f1ff11843f8c9cfe8de62f01b6939bbf45a516f415b8ac6d7d"
+}

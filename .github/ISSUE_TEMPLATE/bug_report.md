@@ -24,7 +24,7 @@ If applicable, add screenshots or paste terminal output here.
 **Environment (please complete the following information):**
  - OS: [e.g. Ubuntu 22.04]
  - Python version: [e.g. 3.11]
- - Lifeguard version: [e.g. 0.1.0]
+ - Lifeguard version and commit: [e.g. 1.2.0, commit SHA]
 
 **Additional context**
 Add any other context about the problem here.

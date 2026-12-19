@@ -1,0 +1,18 @@
+name: Set up reviewed Python and uv
+description: Shared CI tool pins for Linux x64 GitHub-hosted runners.
+inputs:
+  python-version:
+    description: Python version for this job.
+    default: "3.14"
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version: ${{ inputs.python-version }}
+    - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      with:
+        version: "0.14.0"
+        checksum: 5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9
+        require-checksums: true
+        enable-cache: false

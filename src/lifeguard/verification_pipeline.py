@@ -25,10 +25,12 @@ from .legislative_review import (
 from .live_intelligence import (
     LiveDataConfigurationError,
     LiveDataError,
+    LiveDataReport,
     LiveDataValidationError,
     LiveIntelligenceClient,
 )
 from .policy_compiler import CompiledPolicy, compile_policy
+from .runtime_policy_middleware import PolicyExecutionMiddleware
 from .spec_schema import AgentSpec, ConfigValidationError, LiveDataSettings, evaluate_spec_quality
 from .threat_model import validate_policy_against_threats
 
@@ -58,14 +60,22 @@ class VerificationPipeline:
         adapter_layer: LifeguardExtractsAdapterLayer | None = None,
         repo_path: Path | None = None,
         intelligence_client: LiveIntelligenceClient | None = None,
+        policy_middleware: PolicyExecutionMiddleware | None = None,
     ) -> None:
         self.evidence_store = evidence_store
         self.adapter_layer = adapter_layer or LifeguardExtractsAdapterLayer()
         self.repo_path = repo_path
         self.intelligence_client = intelligence_client or LiveIntelligenceClient()
+        self.policy_middleware = policy_middleware or PolicyExecutionMiddleware()
         self.adversarial_report_store = AdversarialReportStore(self.evidence_store.path)
 
-    def run(self, spec: AgentSpec) -> VerificationReport:
+    def run(
+        self,
+        spec: AgentSpec,
+        *,
+        collected_live_data: LiveDataReport | LiveDataError | None = None,
+    ) -> VerificationReport:
+        """Verify a specification, optionally using this run's collected intelligence outcome."""
         results: list[CheckResult] = []
         policy: CompiledPolicy | None = None
 
@@ -91,6 +101,8 @@ class VerificationPipeline:
         policy_result, policy = self._check_policy_compilation(spec)
         results.append(policy_result)
 
+        results.append(self._check_policy_execution(spec, policy))
+
         adapter_result = self._check_adapter_module_readiness()
         results.append(adapter_result)
 
@@ -103,7 +115,7 @@ class VerificationPipeline:
         threat_result = self._check_threat_controls(spec, policy)
         results.append(threat_result)
 
-        live_data_result = self._check_live_intelligence(spec)
+        live_data_result = self._check_live_intelligence(spec, collected_live_data)
         results.append(live_data_result)
 
         legislative_result = self._check_legislative_review(spec)
@@ -219,6 +231,27 @@ class VerificationPipeline:
         )
         return result
 
+    def _check_policy_execution(
+        self, spec: AgentSpec, policy: CompiledPolicy | None
+    ) -> CheckResult:
+        decisions = self.policy_middleware.evaluate_spec_tools(spec, policy)
+        blocked = [decision for decision in decisions if not decision.allowed]
+        result = CheckResult(
+            name="policy_execution_gate",
+            passed=not blocked,
+            message=(
+                "; ".join(f"{item.tool_name}: {item.reason}" for item in blocked)
+                if blocked
+                else "Declared tool commands satisfy runtime policy checks."
+            ),
+        )
+        self.evidence_store.append(
+            result.name,
+            "pass" if result.passed else "fail",
+            {"decisions": [decision.to_dict() for decision in decisions]},
+        )
+        return result
+
     def _check_secret_hygiene(self, spec: AgentSpec) -> CheckResult:
         lowered_text = " ".join(
             [spec.description.lower(), *(tool.command.lower() for tool in spec.tools)]
@@ -271,7 +304,11 @@ class VerificationPipeline:
         self.evidence_store.append(result.name, "pass", {})
         return result
 
-    def _check_live_intelligence(self, spec: AgentSpec) -> CheckResult:
+    def _check_live_intelligence(
+        self,
+        spec: AgentSpec,
+        collected_live_data: LiveDataReport | LiveDataError | None = None,
+    ) -> CheckResult:
         settings = spec.live_data
         if not settings.enabled:
             result = CheckResult(
@@ -283,10 +320,12 @@ class VerificationPipeline:
             return result
 
         query = settings.query.strip() or spec.description
-        reused = self._reuse_live_intelligence_event(
-            provider=settings.provider,
-            model=settings.model,
-            query=query,
+        reused = (
+            self._reuse_live_intelligence_event(
+                provider=settings.provider, model=settings.model, query=query
+            )
+            if collected_live_data is None
+            else None
         )
         if reused is not None:
             citation_count = int(reused.get("citation_count", 0))
@@ -306,10 +345,10 @@ class VerificationPipeline:
             return result
 
         try:
-            report = self.intelligence_client.collect_latest(
-                query=query,
-                settings=settings,
-                risk_level=spec.risk_level,
+            if isinstance(collected_live_data, LiveDataError):
+                raise collected_live_data
+            report = collected_live_data or self.intelligence_client.collect_latest(
+                query=query, settings=settings, risk_level=spec.risk_level
             )
         except LiveDataError as exc:
             attempt_details = _live_data_attempt_details(exc)
@@ -1310,6 +1349,7 @@ def default_pipeline(
     repo_path: str | Path | None = None,
     adapter_layer: LifeguardExtractsAdapterLayer | None = None,
     intelligence_client: LiveIntelligenceClient | None = None,
+    policy_middleware: PolicyExecutionMiddleware | None = None,
 ) -> VerificationPipeline:
     resolved_repo_path = Path(repo_path) if repo_path is not None else None
     return VerificationPipeline(
@@ -1317,6 +1357,7 @@ def default_pipeline(
         adapter_layer=adapter_layer,
         repo_path=resolved_repo_path,
         intelligence_client=intelligence_client,
+        policy_middleware=policy_middleware,
     )
 
 

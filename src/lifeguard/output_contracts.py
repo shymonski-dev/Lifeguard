@@ -53,7 +53,7 @@ def validate_node_output_contract(node_name: str, output: dict[str, Any]) -> Non
         _require_optional_sequence(node_name, output, "threat_findings")
         return
 
-    if node_name == "verification":
+    if node_name in {"pre_execution_verification", "verification"}:
         _require_type(node_name, output, "spec", AgentSpec)
         _require_type(node_name, output, "verification_report", VerificationReport)
         return
