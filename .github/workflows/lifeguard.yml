@@ -124,6 +124,28 @@ jobs:
           spec_path: examples/spec_local.json
           evidence_path: validation/action-evidence.jsonl
 
+  docker-sandbox:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Install locked project environment
+        run: |
+          uv sync --locked --all-extras --group dev --no-install-project --no-build
+          uv sync --locked --all-extras --group dev --no-build-isolation
+      - name: Exercise real filesystem, network, and cleanup controls
+        run: uv run --no-sync python scripts/check_docker_sandbox.py validation/docker-integration.json
+      - name: Retain container validation report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lifeguard-docker-integration
+          path: validation/docker-integration.json
+          if-no-files-found: warn
+
   dependency-review:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
@@ -141,7 +163,7 @@ jobs:
 
   sigstore-pack:
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
-    needs: [tests, security, package-and-demo, action-smoke]
+    needs: [tests, security, package-and-demo, action-smoke, docker-sandbox]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:

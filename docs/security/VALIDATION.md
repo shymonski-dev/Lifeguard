@@ -22,11 +22,18 @@ The binaries used for uv, Gitleaks and actionlint were checked against official 
 asset digests before use. The sandbox image manifest digest was resolved and checked from
 the Chainguard registry and includes Linux amd64 and arm64 platforms.
 
-Docker's server did not respond to a version probe, so no local real-container or egress
-integration claim is made. No live provider request or GitHub OIDC signing operation was
-performed locally. The trusted-main CI signing job remains the environment for testing
-the complete Sigstore flow. Hosted CI results are linked from the pull request and are
-separate from this local record.
+## Post-reboot container validation
+
+The initial Docker availability blocker was resolved on 2026-12-20 with client/server 29.10.2.
+The completed sandbox changes passed 269 local tests on Python 3.14.2 and the five
+real-container checks recorded in [DOCKER_VALIDATION.md](DOCKER_VALIDATION.md).
+These checks use the default digest-pinned image and preserve normal container controls.
+The PR workflow now repeats them on Linux before trusted-main signing can run.
+
+No provider API key is configured in the current environment, so live model inference
+has not been exercised and no provider spend was incurred. Hosted trusted-main CI is
+still required to validate OIDC/Sigstore. Repository required-check protection is not yet
+configured; the merge review checks status without bypassing any repository rules.
 
 Known-advisory matching is not malware detection or a comprehensive security audit.
 Review the OWASP scope exclusions and repository-settings requirements in

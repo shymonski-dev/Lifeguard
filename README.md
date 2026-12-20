@@ -226,6 +226,18 @@ in [`src/lifeguard/Dockerfile`](src/lifeguard/Dockerfile), with:
 - Non-root user (65532:65532), PID and memory limits
 - Network isolation with dedicated outbound gateway enforcing allowed hosts
 - Host network mode blocked by policy
+- Only declared host read/write scopes are mounted; escaping paths and symlinks are rejected
+- Timed-out tool containers are forcibly removed and host-side output capture is bounded
+
+Run real-container validation with:
+
+```bash
+uv run --no-sync python scripts/check_docker_sandbox.py validation/docker-integration.json
+```
+
+The check uses disposable local fixtures, not live providers. Host write directories must
+be writable by the configured non-root container UID; the checker grants access only to
+its private temporary fixture. See [container validation](docs/security/DOCKER_VALIDATION.md).
 
 Unhardened images require a two-part explicit override:
 

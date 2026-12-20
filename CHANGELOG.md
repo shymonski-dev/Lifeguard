@@ -2,6 +2,11 @@
 
 ## 1.2.0 — unreleased
 
+- Restrict bind mounts to declared read/write scopes, reject escaping paths and symlinks,
+  remove timed-out tool containers, and bound host-side stdout/stderr capture.
+- Add reproducible real-container filesystem, network allowlist and timeout checks;
+  require the Docker CI job before trusted-main signing.
+
 - Apply runtime command policy checks to standard verification and gate LangGraph tool
   execution on all required verification results. Revalidate checkpoints on resume/replay
   and preserve successful tool results for unchanged specifications.
