@@ -2,12 +2,15 @@ from __future__ import annotations
 
 import os
 import secrets
+import selectors
 import shutil
 import subprocess
 import time
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Callable
+
+from .container_images import DEFAULT_SANDBOX_IMAGE
 
 
 class DockerSandboxError(RuntimeError):
@@ -23,7 +26,7 @@ class DockerSandboxRequest:
     command: str
     workspace_path: Path
     runtime_environment: str
-    image: str = "cgr.dev/chainguard/python:latest-dev"
+    image: str = DEFAULT_SANDBOX_IMAGE
     read_paths: tuple[str, ...] = ()
     write_paths: tuple[str, ...] = ()
     network_enabled: bool = False
@@ -54,6 +57,8 @@ class DockerSandboxRequest:
             raise DockerSandboxPolicyError(
                 "Network-enabled sandbox execution requires non-empty allowed_hosts."
             )
+        for path in (*self.read_paths, *self.write_paths):
+            _validate_container_workspace_path(path)
 
 
 @dataclass(frozen=True)
@@ -99,7 +104,7 @@ _DEFAULT_HARDENED_IMAGE_PREFIXES = ("cgr.dev/chainguard/",)
 _DEFAULT_SANDBOX_NETWORK = "bridge"
 _ALLOWED_SANDBOX_NETWORKS = {"bridge"}
 _BLOCKED_SANDBOX_NETWORKS = {"host"}
-_DEFAULT_SANDBOX_GATEWAY_IMAGE = "cgr.dev/chainguard/python:latest-dev"
+_DEFAULT_SANDBOX_GATEWAY_IMAGE = DEFAULT_SANDBOX_IMAGE
 _DEFAULT_EGRESS_ALLOWED_PORTS = "80,443"
 _GATEWAY_PROXY_ALIAS = "lifeguard-egress-gateway"
 _GATEWAY_PROXY_PORT = 3128
@@ -124,6 +129,7 @@ class DockerSandboxExecutor:
 
         started = time.monotonic()
         control_plane: _NetworkControlPlane | None = None
+        container_name = f"lifeguard_tool_{secrets.token_hex(6)}"
         command: list[str] = []
         try:
             if request.network_enabled:
@@ -137,15 +143,22 @@ class DockerSandboxExecutor:
                     request=request,
                     network_name=control_plane.internal_network_name,
                     proxy_url=control_plane.proxy_url,
+                    container_name=container_name,
                 )
             else:
                 command = self._build_command(
                     request=request,
                     network_name="none",
                     proxy_url=None,
+                    container_name=container_name,
                 )
             result = self._runner(command, request.timeout_seconds)
         finally:
+            # Killing a timed-out Docker client does not stop its container.
+            try:
+                self._run_control_command(["docker", "rm", "-f", container_name])
+            except DockerSandboxError:
+                pass  # --rm may already have removed a normally completed container.
             if control_plane is not None:
                 self._teardown_network_control_plane(control_plane, ignore_errors=True)
 
@@ -327,6 +340,7 @@ class DockerSandboxExecutor:
         request: DockerSandboxRequest,
         network_name: str,
         proxy_url: str | None,
+        container_name: str | None = None,
     ) -> list[str]:
         workspace_root = request.workspace_path.resolve()
         if not workspace_root.exists():
@@ -370,6 +384,8 @@ class DockerSandboxExecutor:
             "-w",
             "/workspace",
         ]
+        if container_name:
+            command.extend(["--name", container_name])
         if proxy_url:
             command.extend(
                 [
@@ -441,24 +457,29 @@ def _build_mounts(
     read_paths: tuple[str, ...],
     write_paths: tuple[str, ...],
 ) -> list[str]:
-    mounts: list[str] = ["-v", f"{workspace_root}:/workspace:ro"]
-    normalized_read_paths = tuple(dict.fromkeys(path.strip() for path in read_paths if path.strip()))
-    normalized_write_paths = tuple(dict.fromkeys(path.strip() for path in write_paths if path.strip()))
-
-    for path in normalized_read_paths:
-        _validate_container_workspace_path(path)
-
-    for write_path in normalized_write_paths:
-        _validate_container_workspace_path(write_path)
-        host_path = _container_path_to_host(workspace_root, write_path)
+    reads = tuple(dict.fromkeys(PurePosixPath(path).as_posix() for path in read_paths))
+    writes = tuple(dict.fromkeys(PurePosixPath(path).as_posix() for path in write_paths))
+    # Resolve every path before creating any directories or constructing any mounts.
+    read_mounts = [(path, _container_path_to_host(workspace_root, path)) for path in reads]
+    write_mounts = [(path, _container_path_to_host(workspace_root, path)) for path in writes]
+    for path, host_path in read_mounts:
+        if not (host_path.is_dir() or host_path.is_file()):
+            raise DockerSandboxPolicyError(f"Read path must identify an existing file or directory: {path}")
+    mounts: list[str] = []
+    if "/workspace" not in (*reads, *writes):
+        # Empty, ephemeral working directory; host data is exposed only by explicit mounts.
+        mounts.extend(["--tmpfs", "/workspace:rw,noexec,nosuid,nodev,size=16m"])
+    for path, host_path in sorted(read_mounts, key=lambda item: len(PurePosixPath(item[0]).parts)):
+        mounts.extend(["-v", f"{host_path}:{path}:ro"])
+    for path, host_path in sorted(write_mounts, key=lambda item: len(PurePosixPath(item[0]).parts)):
         host_path.mkdir(parents=True, exist_ok=True)
-        mounts.extend(["-v", f"{host_path}:{write_path}:rw"])
+        mounts.extend(["-v", f"{host_path}:{path}:rw"])
     return mounts
 
 
 def _validate_container_workspace_path(container_path: str) -> None:
     parsed = PurePosixPath(container_path)
-    if not str(parsed).startswith("/workspace"):
+    if parsed.parts[:2] != ("/", "workspace") or ".." in parsed.parts or ":" in container_path:
         raise DockerSandboxPolicyError(
             f"Sandbox path must be inside /workspace: {container_path}"
         )
@@ -466,10 +487,16 @@ def _validate_container_workspace_path(container_path: str) -> None:
 
 def _container_path_to_host(workspace_root: Path, container_path: str) -> Path:
     parsed = PurePosixPath(container_path)
+    _validate_container_workspace_path(container_path)
     relative = parsed.relative_to("/workspace")
-    if not str(relative):
-        return workspace_root
-    return workspace_root / relative.as_posix()
+    host_path = (workspace_root / relative.as_posix()).resolve()
+    try:
+        host_path.relative_to(workspace_root.resolve())
+    except ValueError as exc:
+        raise DockerSandboxPolicyError(f"Sandbox path resolves outside the workspace: {container_path}") from exc
+    if ":" in str(host_path):
+        raise DockerSandboxPolicyError("Sandbox host paths must not contain Docker volume separators.")
+    return host_path
 
 
 def _truncate_output(value: str, max_bytes: int) -> str:
@@ -493,22 +520,57 @@ def _dedupe_strings(values: list[str]) -> tuple[str, ...]:
 
 
 def _run_subprocess(command: list[str], timeout_seconds: int) -> _RunnerResult:
+    # Bound host-side capture as well as the container's own memory allocation.
+    # Continue draining excess output so a noisy tool cannot deadlock its pipes.
+    capture_limit = 5_000_000  # The largest per-stream limit allowed by the request schema.
+    buffers = {"stdout": bytearray(), "stderr": bytearray()}
+    truncated = {"stdout": False, "stderr": False}
+    process: subprocess.Popen[bytes] | None = None
+    selector = selectors.DefaultSelector()
+    started = time.monotonic()
     try:
-        completed = subprocess.run(
-            command,
-            text=True,
-            capture_output=True,
-            check=False,
-            timeout=timeout_seconds,
-        )
+        process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        assert process.stdout is not None and process.stderr is not None
+        selector.register(process.stdout, selectors.EVENT_READ, "stdout")
+        selector.register(process.stderr, selectors.EVENT_READ, "stderr")
+        while selector.get_map():
+            remaining = timeout_seconds - (time.monotonic() - started)
+            if remaining <= 0:
+                raise subprocess.TimeoutExpired(command, timeout_seconds)
+            for key, _event in selector.select(timeout=min(remaining, 0.1)):
+                chunk = os.read(key.fileobj.fileno(), 65_536)
+                if not chunk:
+                    selector.unregister(key.fileobj)
+                    continue
+                name = key.data
+                available = capture_limit - len(buffers[name])
+                buffers[name].extend(chunk[:available])
+                if len(chunk) > available:
+                    truncated[name] = True
+        remaining = timeout_seconds - (time.monotonic() - started)
+        process.wait(timeout=max(0, remaining))
     except subprocess.TimeoutExpired as exc:
         raise DockerSandboxError(
             f"Sandbox command timed out after {timeout_seconds} seconds."
         ) from exc
     except OSError as exc:
         raise DockerSandboxError(f"Sandbox command failed to start: {exc}") from exc
+    finally:
+        selector.close()
+        if process is not None:
+            if process.poll() is None:
+                process.kill()
+            process.wait()
+            for stream in (process.stdout, process.stderr):
+                if stream is not None:
+                    stream.close()
+    output = {}
+    for name, buffer in buffers.items():
+        output[name] = buffer.decode("utf-8", errors="replace")
+        if truncated[name]:
+            output[name] += "\n[truncated]"
     return _RunnerResult(
-        exit_code=completed.returncode,
-        stdout=completed.stdout or "",
-        stderr=completed.stderr or "",
+        exit_code=process.returncode,
+        stdout=output["stdout"],
+        stderr=output["stderr"],
     )

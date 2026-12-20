@@ -8,7 +8,9 @@ from typing import Any
 
 
 REQUIRED_LLM_TOP_TEN_IDS = tuple(f"LLM{index:02d}" for index in range(1, 11))
-REQUIRED_AGENTIC_IDS = tuple(f"AGENT{index:02d}" for index in range(1, 9))
+REQUIRED_AGENTIC_IDS = tuple(f"ASI{index:02d}" for index in range(1, 11))
+LEGACY_FRAMEWORK_VERSION = "llm-top-10-and-agentic-core-2026-02-17"
+MAPPING_SCOPE = "Documented Lifeguard mappings only; not certification or proof of mitigation effectiveness."
 
 
 @dataclass(frozen=True)
@@ -20,6 +22,8 @@ class ControlMatrixSummary:
     missing_ids: tuple[str, ...]
     matrix_path: str
     framework_version: str
+    documented_count: int = 0
+    out_of_scope_ids: tuple[str, ...] = ()
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -30,11 +34,14 @@ class ControlMatrixSummary:
             "missing_ids": list(self.missing_ids),
             "matrix_path": self.matrix_path,
             "framework_version": self.framework_version,
+            "documented_count": self.documented_count,
+            "out_of_scope_ids": list(self.out_of_scope_ids),
+            "scope": MAPPING_SCOPE,
         }
 
 
 def default_control_matrix_path() -> Path:
-    return Path(__file__).resolve().parents[2] / "docs" / "compliance" / "owasp_control_matrix.json"
+    return Path(__file__).with_name("data") / "owasp_control_matrix.json"
 
 
 def evaluate_control_matrix_file(path: str | Path | None = None) -> ControlMatrixSummary:
@@ -68,14 +75,27 @@ def evaluate_control_matrix_file(path: str | Path | None = None) -> ControlMatri
             continue
         control_index[control_id] = item
 
-    required_ids = tuple(REQUIRED_LLM_TOP_TEN_IDS + REQUIRED_AGENTIC_IDS)
+    legacy = payload.get("framework_version") == LEGACY_FRAMEWORK_VERSION
+    agentic_ids = tuple(f"AGENT{index:02d}" for index in range(1, 9)) if legacy else REQUIRED_AGENTIC_IDS
+    required_ids = tuple(REQUIRED_LLM_TOP_TEN_IDS + agentic_ids)
     mapped: list[str] = []
+    out_of_scope: list[str] = []
     missing: list[str] = []
     for control_id in required_ids:
         item = control_index.get(control_id)
         if item is None:
             missing.append(control_id)
             continue
+        if not legacy:
+            if not item.get("rationale") or not item.get("limitations"):
+                missing.append(control_id)
+                continue
+            if item.get("status") == "out_of_scope":
+                out_of_scope.append(control_id)
+                continue
+            if item.get("status") not in {"partial", "implemented"}:
+                missing.append(control_id)
+                continue
         mapped_by = item.get("mapped_by")
         tests = item.get("tests")
         if not isinstance(mapped_by, list) or not mapped_by:
@@ -95,6 +115,8 @@ def evaluate_control_matrix_file(path: str | Path | None = None) -> ControlMatri
         missing_ids=tuple(missing),
         matrix_path=str(target),
         framework_version=str(payload.get("framework_version", "")).strip(),
+        documented_count=len(mapped) + len(out_of_scope),
+        out_of_scope_ids=tuple(out_of_scope),
     )
 
 
@@ -103,9 +125,9 @@ def build_badge_material(
     summary: ControlMatrixSummary,
     evidence_run_id: str,
 ) -> dict[str, Any]:
-    label = "OWASP Control Coverage"
-    message = f"{summary.coverage_percent:.2f}% ({summary.mapped_count}/{summary.required_count})"
-    color = "brightgreen" if summary.passed else "orange"
+    label = "OWASP category mappings"
+    message = f"{summary.mapped_count}/{summary.required_count} partial mappings"
+    color = "blue" if summary.passed else "orange"
     return {
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "label": label,
@@ -119,4 +141,7 @@ def build_badge_material(
         "framework_version": summary.framework_version,
         "matrix_path": summary.matrix_path,
         "evidence_run_id": evidence_run_id,
+        "documented_count": summary.documented_count,
+        "out_of_scope_ids": list(summary.out_of_scope_ids),
+        "scope": MAPPING_SCOPE,
     }

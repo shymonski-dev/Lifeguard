@@ -2,9 +2,13 @@
 
 [![Lifeguard Workflow](https://github.com/shymonski-dev/Lifeguard/actions/workflows/lifeguard.yml/badge.svg)](https://github.com/shymonski-dev/Lifeguard/actions/workflows/lifeguard.yml)
 
-Lifeguard verifies that tool-using AI agents meet security, policy, and compliance requirements before they are released. It produces tamper-evident evidence logs, runs adversarial validation, and optionally gates releases on legislative review with a human decision record.
+Lifeguard checks declared AI-agent specifications against security policy and gates optional tool execution and releases. It produces evidence logs, runs deterministic command-policy tests, and can require a recorded human legislative-review decision. Passing verification is not security certification or proof of legal compliance.
 
 **Core has no third party Python dependencies.** Some features rely on external tools such as Docker and Sigstore. Pure Python. Deny by default.
+
+This branch prepares **1.2.0**. Published `v1.0` and `v1.1` tags are historical versions;
+there is no `v1.2.0` release yet. Python 3.11 or newer is required. See the
+[security update notes](docs/security/DEPENDENCIES.md) and [changelog](CHANGELOG.md).
 
 Suggested use cases ..
 
@@ -27,6 +31,20 @@ pip install -e .
 pip install -e ".[graph_runtime]"
 ```
 
+For the reproducible development/demo environment, use [uv](https://docs.astral.sh/uv/)
+0.14.0 and the checked-in lockfile. This preserves an existing `.venv`:
+
+```bash
+export UV_PROJECT_ENVIRONMENT=.venv-demo
+uv sync --locked --all-extras --group dev --no-install-project --no-build
+uv sync --locked --all-extras --group dev --no-build-isolation
+uv run --no-sync python scripts/run_demo.py --output validation/my-demo
+```
+
+The output directory must be new. [Browse the checked-in demo](examples/demo/README.md)
+to inspect passing and denied specifications, check results, evidence and a file manifest.
+The demo executes no tool commands and needs no provider keys or Docker.
+
 ## Quick start
 
 ```bash
@@ -44,7 +62,11 @@ See [`examples/`](examples/) for a worked example with expected output.
 
 ## GitHub Action
 
-Lifeguard now ships as a reusable GitHub Action from the repository root (`action.yml`), ready for free GitHub Marketplace listing.
+The reusable GitHub Action supports GitHub-hosted Linux and macOS x64/arm64 runners with Bash and
+`python3`. Inputs are validated before installation and passed as literal arguments.
+It installs packages into a separate locked environment. Self-hosted runners need glibc
+on Linux and support for Node 24 Actions.
+Pin the reviewed implementation commit rather than a mutable tag:
 
 ```yaml
 name: lifeguard-verify
@@ -55,9 +77,11 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Run Lifeguard verification
-        uses: shymonski-dev/Lifeguard@v0.1.0
+        uses: shymonski-dev/Lifeguard@2ab477e02c310ad80aae9f41171ba58ba8701f5f
         with:
           spec_path: examples/spec_local.json
           evidence_path: .lifeguard/evidence.jsonl
@@ -67,7 +91,7 @@ When live intelligence is enabled in your specification, add one provider key as
 
 ```yaml
       - name: Run Lifeguard verification
-        uses: shymonski-dev/Lifeguard@v0.1.0
+        uses: shymonski-dev/Lifeguard@2ab477e02c310ad80aae9f41171ba58ba8701f5f
         with:
           spec_path: spec.json
           evidence_path: .lifeguard/evidence.jsonl
@@ -75,24 +99,26 @@ When live intelligence is enabled in your specification, add one provider key as
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
 ```
 
-Publish steps for Marketplace:
-
-1. Push the action file on `main`.
-2. Create a semantic version tag (`v0.1.0`) and push the tag.
-3. Create a GitHub release for that tag.
-4. In GitHub Marketplace, publish the repository action listing.
+Version 1.2.0 will receive a release tag only after review and an explicit release decision.
+The commit pins above work independently of that future tag.
 
 ## What Lifeguard does
 
 1. Loads an agent specification from JSON.
 2. Compiles a concrete policy from that specification.
-3. Applies runtime policy middleware checks to each declared tool command.
+3. Applies the same runtime policy middleware checks to each declared tool command in both verification modes.
 4. Applies threat checks based on risk level.
 5. Runs a verification pipeline before release, including optional live intelligence freshness checks.
 6. Optionally runs a legislative review gate (United Kingdom and European Union) requiring a human decision record.
 7. Writes append-only evidence records with a SHA-256 hash chain.
 8. Runs deterministic adversarial validation packs and scores resilience by risk level.
 9. Supports optional deterministic LangGraph runtime execution with checkpoint, resume, and replay.
+
+Standard verification checks the specification without executing tools. The LangGraph runtime
+executes tools only after all required verification checks pass, with human approval required
+for network access or file writes. Resume and replay rerun current safety checks. Successful
+tool results are reused when the specification is unchanged; pending or failed tools still
+require approval for network access or file writes.
 
 ## Project layout
 
@@ -161,7 +187,9 @@ The local smoke profile (`secure_code_review_local`) runs without any API key.
 
 ## Adversarial validation
 
-Lifeguard runs a deterministic adversarial pack during verification covering prompt injection, command smuggling, and data exfiltration attempts.
+Lifeguard mutates declared command strings with deterministic test cases for command
+smuggling, external targets and related policy violations. The pass rate measures those
+command-policy checks; it is not a benchmark of a model's prompt-injection resistance.
 
 Pass rate thresholds by risk level:
 
@@ -191,12 +219,25 @@ Optional legislative review gate for United Kingdom and European Union use cases
 
 ## Docker sandbox
 
-Tool execution uses a hardened container image (`cgr.dev/chainguard/python:latest-dev`) with:
+Tool execution and the outbound gateway share the digest-pinned Chainguard Python image
+in [`src/lifeguard/Dockerfile`](src/lifeguard/Dockerfile), with:
 
 - `--cap-drop=ALL`, `--read-only`, `--no-new-privileges`
 - Non-root user (65532:65532), PID and memory limits
 - Network isolation with dedicated outbound gateway enforcing allowed hosts
 - Host network mode blocked by policy
+- Only declared host read/write scopes are mounted; escaping paths and symlinks are rejected
+- Timed-out tool containers are forcibly removed and host-side output capture is bounded
+
+Run real-container validation with:
+
+```bash
+uv run --no-sync python scripts/check_docker_sandbox.py validation/docker-integration.json
+```
+
+The check uses disposable local fixtures, not live providers. Host write directories must
+be writable by the configured non-root container UID; the checker grants access only to
+its private temporary fixture. See [container validation](docs/security/DOCKER_VALIDATION.md).
 
 Unhardened images require a two-part explicit override:
 
@@ -210,7 +251,9 @@ LIFEGUARD_ALLOW_UNHARDENED_IMAGE_ACK=I_UNDERSTAND_UNHARDENED_IMAGE_RISK
 - High-risk releases require `--approved-by` and `--approval-id`
 - Signing modes: `hmac` (default), `sigstore` (CI environments), `auto` (try Sigstore first)
 - Compatibility gate validates adapter round trips before packaging
-- OWASP control matrix gate blocks release when required mappings are missing
+- OWASP matrix gate requires a documented disposition for all 20 current categories;
+  the badge reports 15 partial mappings and five scope exclusions. This is not
+  certification or measured security effectiveness. See [mapping scope](docs/compliance/README.md).
 
 ## Compatibility adapters
 

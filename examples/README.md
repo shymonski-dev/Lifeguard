@@ -20,11 +20,12 @@ python3 -m lifeguard verify --spec examples/spec_local.json --evidence examples/
 
 ### Expected output
 
-All 13 checks pass. Evidence is written to `evidence.jsonl` as append-only JSONL with a SHA-256 hash chain.
+All 14 checks pass. Evidence is written to `evidence.jsonl` as append-only JSONL with a SHA-256 hash chain.
 
 ```
 [PASS] spec_quality_gate: Specification quality score 100/80.
 [PASS] policy_compilation: Policy compiled successfully.
+[PASS] policy_execution_gate: Declared tool commands satisfy runtime policy checks.
 [PASS] adapter_module_readiness: Adapter module readiness satisfied.
 [PASS] model_context_protocol_gating: Model Context Protocol gating decisions satisfied.
 [PASS] secret_hygiene: No obvious secret markers detected.

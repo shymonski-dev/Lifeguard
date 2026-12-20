@@ -18,7 +18,8 @@ Please be respectful and professional in all interactions. We aim to foster a co
 2.  **Suggest Features:** We welcome ideas! Open a [Feature Request](.github/ISSUE_TEMPLATE/feature_request.md).
 3.  **Submit Pull Requests:**
     - Fork the repository and create a new branch.
-    - Ensure all tests pass (`pytest tests`).
+    - Install the locked environment using [the security check instructions](docs/security/DEPENDENCIES.md)
+      and ensure all tests pass (`uv run --no-sync pytest tests`).
     - Run the validation pipeline (`python3 scripts/run_completion_validation.py`) for major changes.
     - Follow our [Adapter Migration Policy](docs/ADAPTER_MIGRATION_POLICY.md) if modifying integration layers.
     - Keep commits focused and provide clear descriptions.

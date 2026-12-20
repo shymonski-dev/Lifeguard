@@ -1,0 +1,32 @@
+{
+  "image": "cgr.dev/chainguard/python:latest-dev@sha256:c0762e152bcd40a4e5320124fc00634cbaf170f9a76b52bde279801f0aad77cd",
+  "docker_version": "29.10.2",
+  "checks": [
+    {
+      "check": "narrow read scope, read-only input, permitted output, non-root UID",
+      "passed": true,
+      "seconds": 0.357
+    },
+    {
+      "check": "empty scopes expose no host workspace",
+      "passed": true,
+      "seconds": 0.204
+    },
+    {
+      "check": "invalid paths rejected without creating host directories",
+      "passed": true,
+      "seconds": 0.0
+    },
+    {
+      "check": "timeout removes the tool container",
+      "passed": true,
+      "seconds": 1.106
+    },
+    {
+      "check": "allowed host succeeds, denied host gets 403, direct egress blocked",
+      "passed": true,
+      "seconds": 1.228
+    }
+  ],
+  "passed": true
+}

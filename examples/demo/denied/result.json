@@ -1,0 +1,77 @@
+{
+  "name": "denied",
+  "passed": false,
+  "expected_pass": false,
+  "checks": [
+    {
+      "name": "spec_quality_gate",
+      "passed": true,
+      "message": "Specification quality score 100/80."
+    },
+    {
+      "name": "policy_compilation",
+      "passed": true,
+      "message": "Policy compiled successfully."
+    },
+    {
+      "name": "policy_execution_gate",
+      "passed": false,
+      "message": "read_source: Command includes network targets but tool network flag is disabled."
+    },
+    {
+      "name": "adapter_module_readiness",
+      "passed": true,
+      "message": "Adapter module readiness satisfied."
+    },
+    {
+      "name": "model_context_protocol_gating",
+      "passed": true,
+      "message": "Model Context Protocol gating decisions satisfied."
+    },
+    {
+      "name": "secret_hygiene",
+      "passed": true,
+      "message": "No obvious secret markers detected."
+    },
+    {
+      "name": "threat_controls",
+      "passed": true,
+      "message": "Threat controls satisfied."
+    },
+    {
+      "name": "live_intelligence_freshness",
+      "passed": true,
+      "message": "Live intelligence is disabled."
+    },
+    {
+      "name": "legislative_review_gate",
+      "passed": true,
+      "message": "Legislative review is disabled."
+    },
+    {
+      "name": "runtime_environment_guardrail",
+      "passed": true,
+      "message": "Runtime environment guardrail satisfied."
+    },
+    {
+      "name": "adapter_security_preflight",
+      "passed": true,
+      "message": "Security preflight satisfied."
+    },
+    {
+      "name": "budget_guardrail",
+      "passed": true,
+      "message": "Budget cap satisfied."
+    },
+    {
+      "name": "runtime_guardrail",
+      "passed": true,
+      "message": "Runtime guardrail satisfied."
+    },
+    {
+      "name": "adversarial_resilience",
+      "passed": true,
+      "message": "pass_rate=1.00 threshold=0.85 passed_cases=32 total_cases=32 failed_cases=none history_count=1 rolling_last_10=1.00"
+    }
+  ]
+}

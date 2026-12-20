@@ -1,0 +1,287 @@
+{
+  "schema_version": 2,
+  "framework": "owasp",
+  "framework_version": "llm-2026-agentic-2026",
+  "reviewed_at": "2026-12-19",
+  "sources": [
+    "https://genai.owasp.org/llm2026/",
+    "https://genai.owasp.org/top-10-for-agentic-applications-2026/"
+  ],
+  "scope": "Partial implementation mappings and explicit scope exclusions; not certification or measured mitigation effectiveness.",
+  "gate_semantics": "Every category must have a documented disposition. Out-of-scope categories do not count as mapped coverage.",
+  "controls": [
+    {
+      "id": "LLM01",
+      "name": "Prompt Injection",
+      "status": "partial",
+      "mapped_by": [
+        "runtime_policy_middleware",
+        "adversarial_validation"
+      ],
+      "tests": [
+        "tests/test_runtime_policy_middleware.py",
+        "tests/test_adversarial_validation.py"
+      ],
+      "rationale": "Checks declared commands and deterministic command mutations.",
+      "limitations": "Does not measure model-level resistance to semantic prompt injection."
+    },
+    {
+      "id": "LLM02",
+      "name": "Sensitive Information Disclosure",
+      "status": "partial",
+      "mapped_by": [
+        "verification_pipeline",
+        "docker_sandbox"
+      ],
+      "tests": [
+        "tests/test_verification_pipeline.py",
+        "tests/test_docker_sandbox.py"
+      ],
+      "rationale": "Checks obvious secret markers and constrains declared filesystem/network access.",
+      "limitations": "Does not provide general-purpose DLP or prove model outputs contain no secrets."
+    },
+    {
+      "id": "LLM03",
+      "name": "Excessive Agency",
+      "status": "partial",
+      "mapped_by": [
+        "runtime_policy_middleware",
+        "langgraph_runtime"
+      ],
+      "tests": [
+        "tests/test_langgraph_runtime.py",
+        "tests/test_runtime_policy_middleware.py"
+      ],
+      "rationale": "Gates declared capabilities and requires approval before network/write execution.",
+      "limitations": "Approver identities are supplied records, not identity-provider authentication."
+    },
+    {
+      "id": "LLM04",
+      "name": "Supply Chain",
+      "status": "partial",
+      "mapped_by": [
+        "adapters/mcp_compat",
+        "dependency locks",
+        "container_images"
+      ],
+      "tests": [
+        "tests/test_mcp_compat_adapter.py",
+        "tests/test_supply_chain.py"
+      ],
+      "rationale": "Pins the supported build/runtime environment and gates MCP metadata.",
+      "limitations": "Advisory matching cannot establish absence of malware; external MCP artifacts are not independently audited."
+    },
+    {
+      "id": "LLM05",
+      "name": "Data and Model Poisoning",
+      "status": "out_of_scope",
+      "mapped_by": [],
+      "tests": [],
+      "rationale": "Lifeguard does not train models or ingest training datasets.",
+      "limitations": "Dataset/model integrity and poisoning detection require separate controls."
+    },
+    {
+      "id": "LLM06",
+      "name": "Unbounded Consumption",
+      "status": "partial",
+      "mapped_by": [
+        "verification_pipeline",
+        "docker_sandbox"
+      ],
+      "tests": [
+        "tests/test_verification_pipeline.py",
+        "tests/test_docker_sandbox.py"
+      ],
+      "rationale": "Checks configured budget/runtime caps and applies per-tool resource limits.",
+      "limitations": "Configured budgets are not provider-side billing enforcement."
+    },
+    {
+      "id": "LLM07",
+      "name": "Misinformation",
+      "status": "partial",
+      "mapped_by": [
+        "live_intelligence",
+        "legislative_review"
+      ],
+      "tests": [
+        "tests/test_live_intelligence.py",
+        "tests/test_legislative_review_pipeline.py"
+      ],
+      "rationale": "Checks citation trust/freshness and records required human decisions.",
+      "limitations": "Citations and source trust do not prove factual or legal correctness."
+    },
+    {
+      "id": "LLM08",
+      "name": "Hidden Context Exposure",
+      "status": "out_of_scope",
+      "mapped_by": [],
+      "tests": [],
+      "rationale": "Lifeguard has no general model-context confidentiality boundary.",
+      "limitations": "Protecting hidden prompts and retrieved context is the integrating application’s responsibility."
+    },
+    {
+      "id": "LLM09",
+      "name": "Vector and Embedding Weaknesses",
+      "status": "out_of_scope",
+      "mapped_by": [],
+      "tests": [],
+      "rationale": "Lifeguard does not implement a vector database or embedding retrieval system.",
+      "limitations": "Retrieval isolation and embedding poisoning require application-specific testing."
+    },
+    {
+      "id": "LLM10",
+      "name": "Improper Output Handling",
+      "status": "partial",
+      "mapped_by": [
+        "output_contracts",
+        "extracts/json_parser"
+      ],
+      "tests": [
+        "tests/test_output_contracts.py",
+        "tests/test_adapter_contract.py"
+      ],
+      "rationale": "Validates runtime node output types and structured adapter responses.",
+      "limitations": "Does not sanitize every downstream sink in an integrating application."
+    },
+    {
+      "id": "ASI01",
+      "name": "Agent Goal Hijack",
+      "status": "partial",
+      "mapped_by": [
+        "runtime_policy_middleware",
+        "adversarial_validation"
+      ],
+      "tests": [
+        "tests/test_runtime_policy_middleware.py",
+        "tests/test_adversarial_validation.py"
+      ],
+      "rationale": "Restricts declared tool commands under deterministic policy.",
+      "limitations": "Does not evaluate arbitrary model goals or semantic instruction hierarchy."
+    },
+    {
+      "id": "ASI02",
+      "name": "Tool Misuse and Exploitation",
+      "status": "partial",
+      "mapped_by": [
+        "tool_execution",
+        "langgraph_runtime"
+      ],
+      "tests": [
+        "tests/test_tool_execution.py",
+        "tests/test_langgraph_runtime.py"
+      ],
+      "rationale": "Blocks tool execution after required gate failures and applies capability boundaries.",
+      "limitations": "Approved commands can still be misused within their permitted capabilities."
+    },
+    {
+      "id": "ASI03",
+      "name": "Identity and Privilege Abuse",
+      "status": "partial",
+      "mapped_by": [
+        "docker_sandbox",
+        "langgraph_runtime"
+      ],
+      "tests": [
+        "tests/test_docker_sandbox.py",
+        "tests/test_langgraph_runtime.py"
+      ],
+      "rationale": "Uses non-root execution, dropped capabilities and explicit approval records.",
+      "limitations": "Does not authenticate approver identities or implement an IAM service."
+    },
+    {
+      "id": "ASI04",
+      "name": "Agentic Supply Chain Vulnerabilities",
+      "status": "partial",
+      "mapped_by": [
+        "adapters/mcp_compat",
+        "container_images",
+        "dependency locks"
+      ],
+      "tests": [
+        "tests/test_mcp_compat_adapter.py",
+        "tests/test_supply_chain.py"
+      ],
+      "rationale": "Pins supported dependencies/images and checks MCP server trust/version metadata.",
+      "limitations": "Third-party server behavior and artifact provenance need independent review."
+    },
+    {
+      "id": "ASI05",
+      "name": "Unexpected Code Execution",
+      "status": "partial",
+      "mapped_by": [
+        "docker_sandbox",
+        "policy_compiler"
+      ],
+      "tests": [
+        "tests/test_docker_sandbox.py",
+        "tests/test_policy_compiler.py"
+      ],
+      "rationale": "Checks commands and builds a constrained Docker execution boundary.",
+      "limitations": "Unit tests and static checks do not establish immunity to container/kernel exploits."
+    },
+    {
+      "id": "ASI06",
+      "name": "Memory and Context Poisoning",
+      "status": "out_of_scope",
+      "mapped_by": [],
+      "tests": [],
+      "rationale": "Lifeguard does not implement an LLM memory or context-retrieval service.",
+      "limitations": "Checkpoint type handling does not establish semantic memory integrity."
+    },
+    {
+      "id": "ASI07",
+      "name": "Insecure Inter-Agent Communication",
+      "status": "out_of_scope",
+      "mapped_by": [],
+      "tests": [],
+      "rationale": "Lifeguard does not implement an inter-agent messaging transport.",
+      "limitations": "Transport authentication and message authorization need separate controls."
+    },
+    {
+      "id": "ASI08",
+      "name": "Cascading Failures",
+      "status": "partial",
+      "mapped_by": [
+        "langgraph_runtime",
+        "extracts/circuit_breaker",
+        "extracts/retry"
+      ],
+      "tests": [
+        "tests/test_langgraph_runtime.py",
+        "tests/test_extracts_adapter.py"
+      ],
+      "rationale": "Stops tool execution after required checks fail and provides bounded retry utilities.",
+      "limitations": "Does not roll back external side effects or guarantee multi-service fault containment."
+    },
+    {
+      "id": "ASI09",
+      "name": "Human-Agent Trust Exploitation",
+      "status": "partial",
+      "mapped_by": [
+        "legislative_review",
+        "langgraph_runtime"
+      ],
+      "tests": [
+        "tests/test_legislative_review_pipeline.py",
+        "tests/test_langgraph_runtime.py"
+      ],
+      "rationale": "Requires recorded decisions and capability-specific approval where configured.",
+      "limitations": "Cannot establish reviewer independence, identity or decision quality."
+    },
+    {
+      "id": "ASI10",
+      "name": "Rogue Agents",
+      "status": "partial",
+      "mapped_by": [
+        "verification_pipeline",
+        "runtime_policy_middleware"
+      ],
+      "tests": [
+        "tests/test_verification_pipeline.py",
+        "tests/test_runtime_policy_middleware.py"
+      ],
+      "rationale": "Provides declared-policy checks and execution boundaries for integrating agents.",
+      "limitations": "Does not autonomously detect every agent deviation or replace runtime monitoring."
+    }
+  ]
+}

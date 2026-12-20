@@ -84,6 +84,7 @@ class LangGraphRuntimeAdapter:
             adapter_layer=self.adapter_layer,
             repo_path=self.repo_path,
             intelligence_client=self.intelligence_client,
+            policy_middleware=self.policy_middleware,
         )
         self._approved_by = ""
         self._approval_id = ""
@@ -232,19 +233,34 @@ class LangGraphRuntimeAdapter:
             return state, resolved_run_id, None
 
         checkpoint = checkpoint_store.load_checkpoint(resume_from)
-        state = dict(checkpoint.state)
-        if spec is not None:
-            state["spec"] = spec
-        if spec_path is not None:
-            state["spec_path"] = str(spec_path)
-
-        completed_nodes = state.get("completed_nodes")
-        if not isinstance(completed_nodes, tuple):
-            state["completed_nodes"] = (checkpoint.node_name,)
-        state["checkpoint_path"] = str(checkpoint.path)
-
+        saved_state = checkpoint.state
+        resolved_spec = spec
+        if resolved_spec is None:
+            resolved_spec = load_spec(spec_path) if spec_path is not None else saved_state.get("spec")
+        if not isinstance(resolved_spec, AgentSpec):
+            raise LangGraphStateError("Checkpoint does not contain a valid agent specification.")
         resolved_run_id = run_id or checkpoint.run_id or checkpoint_store.generate_run_id()
-        state["run_id"] = resolved_run_id
+        # Checkpoints retain execution history, not authorization to skip current gates.
+        state = {
+            "spec": resolved_spec,
+            "spec_path": str(spec_path) if spec_path is not None else saved_state.get("spec_path"),
+            "completed_nodes": (),
+            "checkpoint_path": str(checkpoint.path),
+            "run_id": resolved_run_id,
+        }
+        execution_results = _normalize_tool_execution_results(saved_state.get("tool_execution_results"))
+        if (
+            resolved_spec == saved_state.get("spec")
+            and "execute_tools" in saved_state.get("completed_nodes", ())
+            and len(execution_results) == len(resolved_spec.tools)
+            and all(
+                result["tool_name"] == tool.name
+                and result["command"] == tool.command
+                and result["runtime_environment"] == resolved_spec.runtime_environment
+                for result, tool in zip(execution_results, resolved_spec.tools)
+            )
+        ):
+            state["resume_tool_execution_results"] = execution_results
         return state, resolved_run_id, checkpoint.path
 
     def _graph_nodes(
@@ -255,8 +271,9 @@ class LangGraphRuntimeAdapter:
             ("collect_live_intelligence", self._node_collect_live_intelligence),
             ("compile_policy", self._node_compile_policy),
             ("policy_runtime_gate", self._node_policy_runtime_gate),
-            ("execute_tools", self._node_execute_tools),
             ("threat_checks", self._node_threat_checks),
+            ("pre_execution_verification", self._node_pre_execution_verification),
+            ("execute_tools", self._node_execute_tools),
             ("verification", self._node_verification),
         )
         return tuple(
@@ -436,6 +453,7 @@ class LangGraphRuntimeAdapter:
                 "spec": spec,
                 "live_data_report": None,
                 "live_data_error": str(exc),
+                "collected_live_data": exc,
             }
 
         self.evidence_store.append(
@@ -454,6 +472,7 @@ class LangGraphRuntimeAdapter:
             "spec": spec,
             "live_data_report": report,
             "live_data_error": None,
+            "collected_live_data": report,
         }
 
     def _node_compile_policy(self, state: dict[str, Any]) -> dict[str, Any]:
@@ -519,10 +538,58 @@ class LangGraphRuntimeAdapter:
             "blocked_tool_decisions": blocked_payload,
         }
 
+    def _node_pre_execution_verification(self, state: dict[str, Any]) -> dict[str, Any]:
+        spec = state.get("spec")
+        if not isinstance(spec, AgentSpec):
+            raise LangGraphStateError("pre_execution_verification requires a valid spec.")
+        collected_live_data = state.get("collected_live_data")
+        if spec.live_data.enabled and not isinstance(
+            collected_live_data, (LiveDataReport, LiveDataError)
+        ):
+            raise LangGraphStateError(
+                "Pre-execution verification requires current intelligence collection."
+            )
+
+        report = self._verification_pipeline.run(spec, collected_live_data=collected_live_data)
+        # Preserve an earlier middleware denial even if a stateful integration changes its answer.
+        blocked = _normalize_blocked_decisions(state.get("blocked_tool_decisions"))
+        if blocked:
+            check = CheckResult(
+                name="policy_execution_gate",
+                passed=False,
+                message="; ".join(f"{item['tool_name']}: {item['reason']}" for item in blocked),
+            )
+            report = replace(
+                report,
+                passed=False,
+                results=tuple(check if item.name == check.name else item for item in report.results),
+            )
+        self.evidence_store.append(
+            "langgraph.runtime.pre_execution_verification",
+            "pass" if report.passed else "fail",
+            {"failed_checks": [item.name for item in report.results if not item.passed]},
+        )
+        return {"spec": spec, "verification_report": report}
+
     def _node_execute_tools(self, state: dict[str, Any]) -> dict[str, Any]:
         spec = state.get("spec")
         if not isinstance(spec, AgentSpec):
             raise LangGraphStateError("execute_tools requires a valid spec.")
+
+        verification_report = state.get("verification_report")
+        if not isinstance(verification_report, VerificationReport) or not verification_report.passed:
+            error = "Tool execution blocked because required pre-execution verification has not passed."
+            self.evidence_store.append(
+                "langgraph.runtime.execute_tools",
+                "fail",
+                {"executed_count": 0, "error": error},
+            )
+            return {
+                "spec": spec,
+                "tool_execution_passed": False,
+                "tool_execution_results": state.get("resume_tool_execution_results", ()),
+                "tool_execution_error": error,
+            }
 
         policy = state.get("policy")
         if not isinstance(policy, CompiledPolicy):
@@ -543,7 +610,7 @@ class LangGraphRuntimeAdapter:
         if not tool_gate_passed:
             self.evidence_store.append(
                 "langgraph.runtime.execute_tools",
-                "pass",
+                "fail",
                 {
                     "executed_count": 0,
                     "skipped_due_to_policy_gate": True,
@@ -551,15 +618,20 @@ class LangGraphRuntimeAdapter:
             )
             return {
                 "spec": spec,
-                "tool_execution_passed": True,
+                "tool_execution_passed": False,
                 "tool_execution_results": (),
-                "tool_execution_error": None,
+                "tool_execution_error": "Tool execution blocked by runtime policy checks.",
             }
 
+        reused_results = {
+            index: ToolExecutionResult(**result)
+            for index, result in enumerate(state.get("resume_tool_execution_results", ()))
+            if result["passed"] and result["exit_code"] == 0 and not result["policy_violations"]
+        }
         approval_required_indexes = [
             index
             for index, tool in enumerate(spec.tools)
-            if tool.can_access_network or tool.can_write_files
+            if index not in reused_results and (tool.can_access_network or tool.can_write_files)
         ]
         approval_required = bool(approval_required_indexes)
         approval_provided = bool(self._approved_by and self._approval_id)
@@ -600,23 +672,21 @@ class LangGraphRuntimeAdapter:
             )
 
         executed_results: tuple[ToolExecutionResult, ...] = ()
-        if blocked_indexes:
-            tools_to_execute = [
-                tool for index, tool in enumerate(spec.tools) if index not in blocked_indexes
-            ]
-            if tools_to_execute:
-                executed_spec = replace(spec, tools=tuple(tools_to_execute))
-                executed_results = self.tool_executor.execute_spec_tools(
-                    spec=executed_spec,
-                    policy=policy,
-                )
-        else:
-            executed_results = self.tool_executor.execute_spec_tools(spec=spec, policy=policy)
+        tools_to_execute = tuple(
+            tool for index, tool in enumerate(spec.tools)
+            if index not in blocked_indexes and index not in reused_results
+        )
+        if tools_to_execute:
+            executed_results = self.tool_executor.execute_spec_tools(
+                spec=replace(spec, tools=tools_to_execute), policy=policy
+            )
 
         executed_iter = iter(executed_results)
         merged_results: list[ToolExecutionResult] = []
         for index, tool in enumerate(spec.tools):
-            if index in blocked_indexes:
+            if index in reused_results:
+                merged_results.append(reused_results[index])
+            elif index in blocked_indexes:
                 merged_results.append(
                     ToolExecutionResult(
                         tool_name=tool.name,
@@ -669,7 +739,8 @@ class LangGraphRuntimeAdapter:
             "langgraph.runtime.execute_tools",
             "pass" if passed else "fail",
             {
-                "executed_count": len(result_payload),
+                "executed_count": len(executed_results),
+                "reused_result_count": len(reused_results),
                 "failed_count": failed_count,
                 "policy_violation_count": len(policy_violations),
             },
@@ -727,26 +798,14 @@ class LangGraphRuntimeAdapter:
         if not isinstance(spec, AgentSpec):
             raise LangGraphStateError("verification requires a valid spec.")
 
-        report = self._verification_pipeline.run(spec)
+        report = state.get("verification_report")
+        if not isinstance(report, VerificationReport):
+            raise LangGraphStateError("verification requires a pre-execution verification report.")
         blocked_payload = _normalize_blocked_decisions(state.get("blocked_tool_decisions"))
         execution_payload = _normalize_tool_execution_results(state.get("tool_execution_results"))
-        tool_execution_passed = bool(state.get("tool_execution_passed", True))
+        tool_execution_passed = state.get("tool_execution_passed") is True
         tool_execution_error = str(state.get("tool_execution_error", "")).strip()
         if blocked_payload:
-            blocked_message = "; ".join(
-                f"{item['tool_name']}: {item['reason']}" for item in blocked_payload
-            )
-            blocked_check = CheckResult(
-                name="policy_execution_gate",
-                passed=False,
-                message=blocked_message,
-            )
-            report = VerificationReport(
-                passed=False,
-                results=tuple((*report.results, blocked_check)),
-                policy=report.policy,
-                evidence_path=report.evidence_path,
-            )
             self.evidence_store.append(
                 "langgraph.runtime.policy_execution_gate",
                 "fail",
@@ -899,7 +958,7 @@ def _comparison_signature_from_state(state: dict[str, Any]) -> dict[str, Any]:
                 {
                     "name": result.name,
                     "passed": result.passed,
-                    "message": result.message,
+                    "message": _comparison_message(result),
                 }
                 for result in verification_report.results
             ],
@@ -919,11 +978,18 @@ def _comparison_signature_from_report(report: LangGraphRuntimeReport) -> dict[st
             {
                 "name": result.name,
                 "passed": result.passed,
-                "message": result.message,
+                "message": _comparison_message(result),
             }
             for result in report.verification_report.results
         ],
     }
+
+
+def _comparison_message(result: CheckResult) -> str:
+    # Revalidation adds history entries; compare the current adversarial result only.
+    if result.name == "adversarial_resilience":
+        return result.message.split(" history_count=", 1)[0]
+    return result.message
 
 
 def default_langgraph_runtime(

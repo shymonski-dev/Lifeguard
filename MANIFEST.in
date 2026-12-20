@@ -1,0 +1,6 @@
+include action.yml uv.lock CHANGELOG.md CONTRIBUTING.md SECURITY.md
+recursive-include scripts *.py
+recursive-include examples *.py *.md *.json *.jsonl
+recursive-include tests *.py *.json *.yml
+recursive-include docs *.md *.json
+recursive-include .github *.yml *.md

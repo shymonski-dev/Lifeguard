@@ -33,7 +33,8 @@ def _spec() -> AgentSpec:
     )
 
 
-def test_output_contract_accepts_valid_verification_node_output(tmp_path) -> None:
+@pytest.mark.parametrize("node_name", ("pre_execution_verification", "verification"))
+def test_output_contract_accepts_valid_verification_node_output(tmp_path, node_name) -> None:
     spec = _spec()
     report = VerificationReport(
         passed=True,
@@ -42,7 +43,7 @@ def test_output_contract_accepts_valid_verification_node_output(tmp_path) -> Non
         evidence_path=tmp_path / "events.jsonl",
     )
     validate_node_output_contract(
-        "verification",
+        node_name,
         {
             "spec": spec,
             "verification_report": report,
