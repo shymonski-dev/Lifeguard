@@ -1050,3 +1050,51 @@ def test_default_transport_allows_local_http_url(monkeypatch) -> None:
     assert response == {"ok": True}
     assert captured["url"] == "http://localhost:8080/api"
     assert captured["timeout"] == 11
+
+
+@pytest.mark.parametrize(
+    ("provider", "model"),
+    [("openrouter", "openai/gpt-6.3-astra"), ("openai", "gpt-6.3-astra")],
+)
+def test_astra_keeps_web_search_and_uses_only_answer_citations(monkeypatch, provider, model):
+    monkeypatch.setenv(f"{provider.upper()}_API_KEY", "offline-test")
+    monkeypatch.setenv("LIFEGUARD_LIVE_DATA_MAX_ATTEMPTS", "3")
+    monkeypatch.delenv("LIFEGUARD_LIVE_DATA_FALLBACK_MODEL", raising=False)
+    monkeypatch.delenv("LIFEGUARD_OPENROUTER_REASONING_EFFORT", raising=False)
+    calls = []
+
+    def transport(url, headers, payload, timeout):
+        calls.append(payload["model"])
+        assert "temperature" not in payload
+        assert payload["reasoning"]["effort"] == "low"
+        # Neither reasoning nor a reasoning summary can satisfy a citation requirement.
+        note = "Consider https://example.org/unverified"
+        source = {"url": "https://example.com/report", "title": "Report"}
+        success = len(calls) == 3
+        if provider == "openrouter":
+            assert url.endswith("/chat/completions")
+            assert len(payload["plugins"]) == 1
+            assert payload["plugins"][0]["id"] == "web"
+            assert payload["max_tokens"] == 4096
+            annotations = [{"type": "url_citation", "url_citation": source}] if success else []
+            return {"choices": [{"message": {
+                "content": "Result", "reasoning": note, "annotations": annotations,
+            }}]}
+        assert url.endswith("/responses")
+        assert payload["tools"][0]["type"] == "web_search"
+        assert payload["max_output_tokens"] == 4096
+        annotations = [{"type": "url_citation", **source}] if success else []
+        return {"output": [
+            {"type": "reasoning", "summary": [{"type": "summary_text", "text": note}]},
+            {"type": "message", "content": [
+                {"type": "output_text", "text": "Result", "annotations": annotations},
+            ]},
+        ]}
+
+    settings = LiveDataSettings(enabled=True, provider=provider, min_citations=1)
+    report = LiveIntelligenceClient(transport=transport).collect_latest("Review", settings)
+    assert calls == [model, model, model]
+    assert report.summary == "Result"
+    assert [citation.url for citation in report.citations] == ["https://example.com/report"]
+    assert [attempt.citation_count for attempt in report.attempts] == [0, 0, 1]
+    assert report.attempts[-1].query_variant == "trusted_domain_constrained_strict"

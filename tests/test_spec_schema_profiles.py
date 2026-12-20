@@ -112,3 +112,26 @@ def test_live_data_settings_rejects_overlap_between_trust_tiers() -> None:
             high_trust_domains=("openai.com",),
             medium_trust_domains=("openai.com",),
         )
+
+
+def test_astra_defaults_follow_provider_and_preserve_explicit_models():
+    for profile in list_security_profiles():
+        spec = create_spec_from_profile(profile.profile_id)
+        assert spec.live_data.model == spec.legislative_review.model == "openai/gpt-6.3-astra"
+
+    payload = create_spec_from_profile("secure_code_review_local").to_dict()
+    for section in ("live_data", "legislative_review"):
+        payload[section] = {"provider": "openai"}
+    spec = AgentSpec.from_dict(payload)
+    assert spec.live_data.model == spec.legislative_review.model == "gpt-6.3-astra"
+    assert not spec.live_data.enabled and not spec.legislative_review.enabled
+
+    payload["live_data"] = {"provider": "openrouter", "model": "openai/gpt-5.2:online"}
+    payload["legislative_review"] = {"provider": "anthropic", "model": "claude-sonnet-4-5"}
+    saved = AgentSpec.from_dict(payload).to_dict()
+    assert saved["live_data"]["model"] == "openai/gpt-5.2:online"
+    assert saved["legislative_review"]["model"] == "claude-sonnet-4-5"
+    for invalid in (None, "  "):
+        payload["live_data"]["model"] = invalid
+        with pytest.raises(ConfigValidationError):
+            AgentSpec.from_dict(payload)
