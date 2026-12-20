@@ -13,7 +13,13 @@ class ConfigValidationError(ValueError):
 VALID_RISK_LEVELS = {"low", "medium", "high"}
 VALID_RUNTIME_ENVIRONMENTS = {"local", "container", "continuous_integration"}
 VALID_DESIGN_METHODS = {"deterministic"}
-VALID_LIVE_DATA_PROVIDERS = {"openrouter", "openai", "anthropic"}
+ASTRA_MODEL = "gpt-6.3-astra"
+DEFAULT_MODEL_BY_PROVIDER = {
+    "openrouter": f"openai/{ASTRA_MODEL}",
+    "openai": ASTRA_MODEL,
+    "anthropic": "claude-3-5-sonnet-latest",
+}
+VALID_LIVE_DATA_PROVIDERS = set(DEFAULT_MODEL_BY_PROVIDER)
 VALID_PROFILE_IDS = {"custom"}
 VALID_DECISION_IMPACT_LEVELS = {"low", "medium", "high"}
 
@@ -120,11 +126,20 @@ class LegalContext:
                 )
 
 
+def _read_model(payload: dict[str, Any]) -> str | None:
+    if "model" not in payload:
+        return None
+    model = payload["model"]
+    if not isinstance(model, str):
+        raise ConfigValidationError("model must be a string.")
+    return model.strip()
+
+
 @dataclass(frozen=True)
 class LiveDataSettings:
     enabled: bool = False
     provider: str = "openrouter"
-    model: str = "openai/gpt-5.2:online"
+    model: str | None = None
     max_results: int = 5
     min_citations: int = 2
     timeout_seconds: int = 45
@@ -150,7 +165,9 @@ class LiveDataSettings:
                 "live_data.provider must be one of "
                 f"{sorted(VALID_LIVE_DATA_PROVIDERS)}."
             )
-        if not self.model.strip():
+        if self.model is None:
+            object.__setattr__(self, "model", DEFAULT_MODEL_BY_PROVIDER[self.provider])
+        elif not isinstance(self.model, str) or not self.model.strip():
             raise ConfigValidationError("live_data.model must not be empty.")
         if self.max_results < 1 or self.max_results > 10:
             raise ConfigValidationError("live_data.max_results must be between 1 and 10.")
@@ -212,7 +229,7 @@ class LiveDataSettings:
 class LegislativeReviewSettings:
     enabled: bool = False
     provider: str = "openrouter"
-    model: str = "openai/gpt-5.2:online"
+    model: str | None = None
     max_results: int = 6
     min_citations: int = 2
     timeout_seconds: int = 60
@@ -229,7 +246,9 @@ class LegislativeReviewSettings:
                 "legislative_review.provider must be one of "
                 f"{sorted(VALID_LIVE_DATA_PROVIDERS)}."
             )
-        if not self.model.strip():
+        if self.model is None:
+            object.__setattr__(self, "model", DEFAULT_MODEL_BY_PROVIDER[self.provider])
+        elif not isinstance(self.model, str) or not self.model.strip():
             raise ConfigValidationError("legislative_review.model must not be empty.")
         if self.max_results < 1 or self.max_results > 10:
             raise ConfigValidationError(
@@ -365,7 +384,7 @@ class AgentSpec:
         legislative_review = LegislativeReviewSettings(
             enabled=bool(legislative_payload.get("enabled", False)),
             provider=str(legislative_payload.get("provider", "openrouter")).strip(),
-            model=str(legislative_payload.get("model", "openai/gpt-5.2:online")).strip(),
+            model=_read_model(legislative_payload),
             max_results=int(legislative_payload.get("max_results", 6)),
             min_citations=int(legislative_payload.get("min_citations", 2)),
             timeout_seconds=int(legislative_payload.get("timeout_seconds", 60)),
@@ -393,7 +412,7 @@ class AgentSpec:
         live_data = LiveDataSettings(
             enabled=bool(live_data_payload.get("enabled", False)),
             provider=str(live_data_payload.get("provider", "openrouter")).strip(),
-            model=str(live_data_payload.get("model", "openai/gpt-5.2:online")).strip(),
+            model=_read_model(live_data_payload),
             max_results=int(live_data_payload.get("max_results", 5)),
             min_citations=int(live_data_payload.get("min_citations", 2)),
             timeout_seconds=int(live_data_payload.get("timeout_seconds", 45)),
@@ -818,7 +837,6 @@ def _build_security_profile_library() -> dict[str, SecurityProfileTemplate]:
         live_data=LiveDataSettings(
             enabled=True,
             provider="openrouter",
-            model="openai/gpt-5.2:online",
             max_results=5,
             min_citations=2,
             timeout_seconds=45,
@@ -891,7 +909,6 @@ def _build_security_profile_library() -> dict[str, SecurityProfileTemplate]:
         live_data=LiveDataSettings(
             enabled=True,
             provider="openrouter",
-            model="openai/gpt-5.2:online",
             max_results=5,
             min_citations=2,
             timeout_seconds=45,
@@ -964,7 +981,6 @@ def _build_security_profile_library() -> dict[str, SecurityProfileTemplate]:
         live_data=LiveDataSettings(
             enabled=True,
             provider="openrouter",
-            model="openai/gpt-5.2:online",
             max_results=5,
             min_citations=2,
             timeout_seconds=45,
@@ -998,7 +1014,6 @@ def _build_security_profile_library() -> dict[str, SecurityProfileTemplate]:
         live_data=LiveDataSettings(
             enabled=False,
             provider="openrouter",
-            model="openai/gpt-5.2:online",
             max_results=5,
             min_citations=2,
             timeout_seconds=45,

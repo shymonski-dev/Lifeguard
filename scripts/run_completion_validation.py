@@ -26,8 +26,8 @@ PROVIDER_KEY_BY_NAME = {
     "anthropic": "ANTHROPIC_API_KEY",
 }
 DEFAULT_MODEL_BY_PROVIDER = {
-    "openrouter": "openai/gpt-5.2:online",
-    "openai": "gpt-4.1",
+    "openrouter": "openai/gpt-6.3-astra",
+    "openai": "gpt-6.3-astra",
     "anthropic": "claude-3-5-sonnet-latest",
 }
 BUDGET_CAP_BY_RISK = {"low": 500.0, "medium": 250.0, "high": 100.0}
@@ -1507,7 +1507,7 @@ def stage_three(project_root: Path, validation_root: Path) -> dict[str, Any]:
         "live_data": {
             "enabled": False,
             "provider": "openrouter",
-            "model": "openai/gpt-5.2:online",
+            "model": DEFAULT_MODEL_BY_PROVIDER["openrouter"],
             "max_results": 5,
             "min_citations": 2,
             "timeout_seconds": 45,

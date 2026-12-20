@@ -183,6 +183,17 @@ Live intelligence and legislative review require one provider key:
 | OpenAI | `OPENAI_API_KEY` |
 | Anthropic | `ANTHROPIC_API_KEY` |
 
+New profiles use GPT-6.3 Astra for live intelligence and legislative review.
+OpenRouter uses `openai/gpt-6.3-astra` with the web plugin and requires
+[account access to Astra](https://openrouter.ai/openai/gpt-6.3-astra).
+For [direct OpenAI access](https://developers.openai.com/api/docs/models/gpt-6.3-astra),
+set `provider` to `openai` and `model` to `gpt-6.3-astra` in each applicable
+section (`live_data` or `legislative_review`). Both providers select the matching
+Astra ID when the model field is omitted. Existing explicit model IDs take priority.
+
+Astra requests use low reasoning effort by default and allow up to 4,096 output
+tokens per request, including reasoning. Citation retries stay on Astra unless
+`LIFEGUARD_LIVE_DATA_FALLBACK_MODEL` specifies another model.
 The local smoke profile (`secure_code_review_local`) runs without any API key.
 
 ## Adversarial validation

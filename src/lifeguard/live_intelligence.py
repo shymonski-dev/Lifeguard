@@ -9,11 +9,15 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib import error, parse, request
 
-from .spec_schema import LiveDataSettings
+from .spec_schema import ASTRA_MODEL, LiveDataSettings
 from .trust_source_profiles import (
     TrustSourceProfileError,
     apply_managed_trust_source_profile,
 )
+
+
+# The output budget covers both reasoning and the cited answer.
+_ASTRA_OUTPUT_TOKENS = 4096
 
 
 class LiveDataError(RuntimeError):
@@ -180,14 +184,15 @@ class LiveIntelligenceClient:
             query_variant = "base"
             is_last_attempt = attempt == (max_attempts - 1) and attempt > 0
             if is_last_attempt:
-                query_variant = "trusted_domain_constrained_fallback_model"
+                query_variant = "trusted_domain_constrained_strict"
                 attempt_query = _trusted_domain_constrained_query(
                     cleaned_query=cleaned_query,
                     settings=resolved_settings,
                     strict_wording=True,
                 )
                 fallback_model = _resolve_fallback_model(resolved_settings)
-                if fallback_model:
+                if fallback_model != resolved_settings.model:
+                    query_variant = "trusted_domain_constrained_fallback_model"
                     attempt_settings = replace(attempt_settings, model=fallback_model)
             elif attempt == 1 and previous_citation_count == 0:
                 query_variant = "trusted_domain_constrained"
@@ -574,13 +579,15 @@ class LiveIntelligenceClient:
             risk_level=risk_level,
         )
         reasoning_effort = os.getenv("LIFEGUARD_OPENROUTER_REASONING_EFFORT", "low").strip()
+        is_astra = _uses_astra(settings)
         payload = {
             "model": settings.model,
             "messages": [{"role": "user", "content": prompt}],
             "plugins": [{"id": "web", "max_results": settings.max_results}],
-            "temperature": 0.0,
-            "max_tokens": 1200,
+            "max_tokens": _ASTRA_OUTPUT_TOKENS if is_astra else 1200,
         }
+        if not is_astra:
+            payload["temperature"] = 0.0
         if reasoning_effort:
             payload["reasoning"] = {"effort": reasoning_effort}
         return url, headers, payload
@@ -608,6 +615,7 @@ class LiveIntelligenceClient:
         if search_context_size:
             web_tool["search_context_size"] = search_context_size
 
+        is_astra = _uses_astra(settings)
         payload = {
             "model": settings.model,
             "input": _format_live_intelligence_prompt(
@@ -617,9 +625,12 @@ class LiveIntelligenceClient:
             ),
             "tools": [web_tool],
             "tool_choice": "auto",
-            "temperature": 0.0,
-            "max_output_tokens": 900,
+            "max_output_tokens": _ASTRA_OUTPUT_TOKENS if is_astra else 900,
         }
+        if is_astra:
+            payload["reasoning"] = {"effort": "low"}
+        else:
+            payload["temperature"] = 0.0
         return url, headers, payload
 
     def _build_anthropic_request(
@@ -826,10 +837,18 @@ def _domain_diversity_topup_query(
     )
 
 
+def _uses_astra(settings: LiveDataSettings) -> bool:
+    if settings.provider == "openrouter":
+        return settings.model.partition(":")[0] == f"openai/{ASTRA_MODEL}"
+    return settings.provider == "openai" and settings.model == ASTRA_MODEL
+
+
 def _resolve_fallback_model(settings: LiveDataSettings) -> str:
     configured = os.getenv("LIFEGUARD_LIVE_DATA_FALLBACK_MODEL", "").strip()
     if configured:
         return configured
+    if _uses_astra(settings):
+        return settings.model
     fallback_by_provider = {
         "openrouter": "openai/gpt-4.1:online",
         "openai": "gpt-4.1",
@@ -964,6 +983,9 @@ def _extract_summary_and_citations(
             if not isinstance(node, dict):
                 continue
 
+            # Only the answer can supply evidence, never a reasoning summary.
+            if node.get("type") == "reasoning":
+                continue
             text_value = node.get("text")
             if isinstance(text_value, str):
                 cleaned_text = text_value.strip()
@@ -1009,8 +1031,6 @@ def _extract_summary_and_citations(
                 "sources",
                 "data",
                 "results",
-                "reasoning",
-                "reasoning_details",
                 "summary",
             ):
                 if key in node:

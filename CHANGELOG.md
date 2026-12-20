@@ -2,6 +2,9 @@
 
 ## 1.2.0 — unreleased
 
+- Default live intelligence and legislative review to GPT-6.3 Astra on OpenRouter
+  and OpenAI. Keep explicit model choices and exclude reasoning from citation evidence.
+
 - Restrict bind mounts to declared read/write scopes, reject escaping paths and symlinks,
   remove timed-out tool containers, and bound host-side stdout/stderr capture.
 - Add reproducible real-container filesystem, network allowlist and timeout checks;
