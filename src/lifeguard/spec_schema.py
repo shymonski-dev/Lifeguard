@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -120,7 +121,11 @@ class LegalContext:
         if self.compliance_target_date.strip():
             cleaned = self.compliance_target_date.strip()
             # ISO date only (YYYY-MM-DD) keeps this strict and deterministic.
-            if len(cleaned) != 10 or cleaned[4] != "-" or cleaned[7] != "-":
+            try:
+                valid_date = date.fromisoformat(cleaned).isoformat() == cleaned
+            except ValueError:
+                valid_date = False
+            if not valid_date:
                 raise ConfigValidationError(
                     "legal_context.compliance_target_date must be an ISO date (YYYY-MM-DD)."
                 )
@@ -239,8 +244,15 @@ class LegislativeReviewSettings:
     strict: bool = True
     require_human_decision: bool = True
     decision_file: str = ""
+    review_mode: str = "live"
 
     def __post_init__(self) -> None:
+        if self.review_mode not in {"live", "uk_eu_reference"}:
+            raise ConfigValidationError("Unknown legislative review mode.")
+        if self.review_mode == "uk_eu_reference" and not (
+            self.enabled and self.strict and self.require_human_decision
+        ):
+            raise ConfigValidationError("The UK/EU reference requires strict review and a decision.")
         if self.provider not in VALID_LIVE_DATA_PROVIDERS:
             raise ConfigValidationError(
                 "legislative_review.provider must be one of "
@@ -403,6 +415,7 @@ class AgentSpec:
             ).strip(),
             strict=bool(legislative_payload.get("strict", True)),
             require_human_decision=bool(legislative_payload.get("require_human_decision", True)),
+            review_mode=str(legislative_payload.get("review_mode", "live")),
             decision_file=str(legislative_payload.get("decision_file", "")).strip(),
         )
 
@@ -526,6 +539,8 @@ class AgentSpec:
                 "strict": self.legislative_review.strict,
                 "require_human_decision": self.legislative_review.require_human_decision,
                 "decision_file": self.legislative_review.decision_file,
+                **({"review_mode": self.legislative_review.review_mode}
+                   if self.legislative_review.review_mode != "live" else {}),
             },
             "live_data": {
                 "enabled": self.live_data.enabled,

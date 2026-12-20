@@ -659,32 +659,19 @@ def test_release_workflow_allows_when_adversarial_gate_meets_threshold(tmp_path)
     assert payload["adversarial_gate"]["passed"] is True
 
 
-def test_release_workflow_includes_legislative_review_pack_and_decision(tmp_path) -> None:
+def test_release_workflow_includes_legislative_review_pack_and_decision(tmp_path, live_decision) -> None:
     evidence = tmp_path / "events.jsonl"
     output_dir = tmp_path / "release"
     signing_key_file = _write_signing_key(tmp_path)
 
     spec = _legislative_spec("python review.py")
-    decision_path = tmp_path / "legislative_review_decision.json"
-    decision_payload = {
-        "version": 1,
-        "decision": "accept",
-        "reviewed_by": "compliance-reviewer",
-        "review_id": "leg-approval-001",
-        "reviewed_at": "2026-02-17T00:00:00+00:00",
-        "notes": "Reviewed and approved for administrative use.",
-        "spec_name": spec.name,
-        "spec_sha256": spec_sha256(spec),
-        "pack_sha256": "",
-        "jurisdictions": ["United Kingdom", "European Union"],
-    }
-    decision_path.write_text(json.dumps(decision_payload, indent=2) + "\n", encoding="utf-8")
-
     workflow = default_release_workflow(
         evidence_path=evidence,
         adapter_layer=_FakeAdapterLayer(),
         intelligence_client=_FakeIntelligenceClient(),  # type: ignore[arg-type]
     )
+    assert not workflow.run(spec, output_dir, signing_key_file=signing_key_file).passed
+    live_decision()
     report = workflow.run(
         spec=spec,
         output_dir=output_dir,

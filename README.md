@@ -10,7 +10,18 @@ This branch prepares **1.2.0**. Published `v1.0` and `v1.1` tags are historical 
 there is no `v1.2.0` release yet. Python 3.11 or newer is required. See the
 [security update notes](docs/security/DEPENDENCIES.md) and [changelog](CHANGELOG.md).
 
-Suggested use cases ..
+## UK and EU reference workflow
+
+Run the [offline legislative review example](examples/legislative/README.md) with OpenSSH.
+It compares a synthetic notice with a retention schedule, checks dated sources,
+and verifies a signed reviewer decision against the exact evidence. A changed
+notice or source summary requires fresh approval.
+
+```sh
+python -m lifeguard.reference_review demo --case examples/legislative/case.json --output validation/notice-demo
+```
+
+## Suggested applications for specialist agents
 
 Legislative Review Agent
 Use case: checks contracts, policies, or guidance against current United Kingdom and European Union legal sources, flags conflicts, and creates an auditable decision pack for human approval.
@@ -225,8 +236,8 @@ Optional legislative review gate for United Kingdom and European Union use cases
 
 1. Enable `legislative_review.enabled=true` in the specification.
 2. Run `python3 -m lifeguard legislative-review --spec spec.json --evidence evidence.jsonl`.
-3. Review the generated decision pack and set `decision=accept` in the decision file.
-4. Verification and release are blocked until the human decision is recorded.
+3. Follow [governance operations](docs/GOVERNANCE.md) to review the frozen sources, sign and register the decision.
+4. A separate operator countersigns for release. Missing, expired or withdrawn approval blocks release.
 
 ## Docker sandbox
 

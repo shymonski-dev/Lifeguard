@@ -45,7 +45,7 @@ This is only required when `legislative_review.enabled=true` in the specificatio
 python3 -m lifeguard legislative-review --spec runbook/spec_local.json --evidence runbook/evidence_local.jsonl
 ```
 
-If the decision file is missing, Lifeguard writes a template next to the evidence log. Fill it in and set `decision` to `accept`, then re-run `verify` and `release`.
+Follow [governance operations](GOVERNANCE.md) for the signed, registered decision and separate operator authorisation. A typed acceptance is insufficient.
 
 ## 5. Generate Adversarial History Summary
 

@@ -112,7 +112,7 @@ def _spec(*, decision_file: str = "") -> AgentSpec:
     )
 
 
-def test_pipeline_creates_legislative_decision_template_when_missing(tmp_path) -> None:
+def test_pipeline_creates_legislative_decision_template_when_missing(tmp_path, live_decision) -> None:
     evidence = tmp_path / "events.jsonl"
     intelligence = _FakeIntelligenceClient()
     pipeline = default_pipeline(
@@ -137,31 +137,20 @@ def test_pipeline_creates_legislative_decision_template_when_missing(tmp_path) -
     assert decision_payload["jurisdictions"] == ["United Kingdom", "European Union"]
 
 
-def test_pipeline_passes_when_legislative_decision_accepts(tmp_path) -> None:
+def test_pipeline_passes_when_legislative_decision_accepts(tmp_path, live_decision) -> None:
     evidence = tmp_path / "events.jsonl"
     decision_path = tmp_path / "legislative_review_decision.json"
     spec = _spec()
-    decision_payload = {
-        "version": 1,
-        "decision": "accept",
-        "reviewed_by": "compliance-reviewer",
-        "review_id": "leg-approval-001",
-        "reviewed_at": "2026-02-17T00:00:00+00:00",
-        "notes": "Reviewed and approved for administrative use.",
-        "spec_name": spec.name,
-        "spec_sha256": spec_sha256(spec),
-        "pack_sha256": "",
-        "jurisdictions": ["United Kingdom", "European Union"],
-    }
-    decision_path.write_text(json.dumps(decision_payload, indent=2) + "\n", encoding="utf-8")
-
     intelligence = _FakeIntelligenceClient()
     pipeline = default_pipeline(
         evidence,
         adapter_layer=_FakeAdapterLayer(),
         intelligence_client=intelligence,  # type: ignore[arg-type]
     )
+    assert not pipeline.run(spec).passed
+    live_decision()
     report = pipeline.run(spec)
+    assert len(intelligence.calls) == 2
     assert report.passed is True
     assert any(
         result.name == "legislative_review_gate" and result.passed

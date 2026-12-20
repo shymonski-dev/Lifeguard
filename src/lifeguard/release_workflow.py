@@ -30,6 +30,7 @@ from .owasp_controls import (
     build_badge_material,
     evaluate_control_matrix_file,
 )
+from .governance import check_review, countersign
 from .release_anchor import compute_release_anchor_payload, sha256_file, sha256_json
 from .sigstore_signing import (
     CommandRunner,
@@ -169,13 +170,19 @@ class ReleaseWorkflow:
         control_matrix_file: str | Path | None = None,
         verification_report_override: VerificationReport | None = None,
         runtime_metadata: dict[str, Any] | None = None,
+        reviewer_signers: Path | None = None,
+        operator: str | None = None,
+        operator_key: Path | None = None,
     ) -> ReleaseReport:
+        verified_review = None
+        governed = spec.legislative_review.enabled and spec.legislative_review.require_human_decision
         if verification_report_override is None:
             verifier = VerificationPipeline(
                 evidence_store=self.evidence_store,
                 adapter_layer=self.adapter_layer,
                 repo_path=Path(repo_path) if repo_path is not None else None,
                 intelligence_client=self.intelligence_client,
+                reviewer_signers=reviewer_signers,
             )
             verification_report = verifier.run(spec)
         else:
@@ -218,12 +225,17 @@ class ReleaseWorkflow:
                             spec=spec,
                             required_jurisdictions=tuple(spec.legal_context.jurisdictions),
                         )
+                        if governed:
+                            snapshot = load_json_file(artifacts.pack_path)
+                            check_review(spec, snapshot, raw_decision, reviewer_signers)
+                            receipt = countersign(raw_decision, reviewer_signers, operator, operator_key)
+                            verified_review = (snapshot, raw_decision, receipt)
                         decision_value = str(decision.get("decision", "")).strip().lower()
                         if decision_value != "accept":
                             errors.append(
                                 "Legislative review decision must be accept for release."
                             )
-                    except LegislativeReviewError as exc:
+                    except (OSError, ValueError) as exc:
                         errors.append(str(exc))
 
             if errors:
@@ -507,6 +519,7 @@ class ReleaseWorkflow:
                     "workflow": sigstore_settings["workflow"],
                 }
                 candidate_manifest = self._build_manifest(
+                    verified_review=verified_review,
                     spec=spec,
                     verification_report=verification_report,
                     repo_path=Path(repo_path) if repo_path is not None else None,
@@ -629,6 +642,7 @@ class ReleaseWorkflow:
                 "mode": "hmac",
             }
             manifest = self._build_manifest(
+                verified_review=verified_review,
                 spec=spec,
                 verification_report=verification_report,
                 repo_path=Path(repo_path) if repo_path is not None else None,
@@ -656,6 +670,12 @@ class ReleaseWorkflow:
             signature_algorithm = signing_key.algorithm
             signature_key_id = signing_key.key_id
 
+        if verified_review is not None:
+            try:
+                check_review(spec, verified_review[0], verified_review[1], reviewer_signers)
+            except (OSError, ValueError) as exc:
+                self.evidence_store.append("release.approval.blocked", "fail", {"reason": str(exc)})
+                return ReleaseReport(False, verification_report, None, None, "approval_no_longer_current")
         manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
 
         anchor_path = target_dir / "release_anchor.json"
@@ -751,6 +771,7 @@ class ReleaseWorkflow:
         adversarial_gate: AdversarialGateDecision,
         control_matrix_summary: ControlMatrixSummary,
         output_dir: Path,
+        verified_review: tuple[dict, dict, dict] | None = None,
     ) -> dict[str, Any]:
         policy = verification_report.policy
         policy_payload: dict[str, Any] | None = None
@@ -776,7 +797,14 @@ class ReleaseWorkflow:
         ]
 
         legislative_review_payload: dict[str, Any] = {"enabled": False}
-        if spec.legislative_review.enabled:
+        if verified_review is not None:
+            pack, decision, receipt = verified_review
+            legislative_review_payload = {
+                "enabled": True, "strict": True, "require_human_decision": True,
+                "jurisdictions": list(spec.legal_context.jurisdictions),
+                "pack": pack, "decision": decision, "operator_receipt": receipt,
+            }
+        elif spec.legislative_review.enabled:
             artifacts = resolve_legislative_review_artifacts(
                 spec=spec,
                 evidence_path=verification_report.evidence_path,

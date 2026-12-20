@@ -2,6 +2,15 @@
 
 ## 1.2.0 — unreleased
 
+- Require registered and time-limited signed decisions for governed legislative cases.
+  Require a distinct release operator. Preserve source content and rules for later audit.
+  Existing typed decisions need fresh review. See [migration instructions](docs/GOVERNANCE.md).
+
+- Add the UK/EU offline retention-notice example with dated sources, frozen review
+  snapshots, OpenSSH reviewer signatures and separate release verification.
+- Include both legislative trust profiles in the wheel. Record the UTC assessment
+  date for live queries when no explicit target is supplied.
+
 - Default live intelligence and legislative review to GPT-6.3 Astra on OpenRouter
   and OpenAI. Keep explicit model choices and exclude reasoning from citation evidence.
 

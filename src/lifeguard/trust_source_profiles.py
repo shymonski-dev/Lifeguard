@@ -98,9 +98,6 @@ class ManagedTrustSourceResolution:
 
 
 def default_trust_source_profile_path() -> Path:
-    from_lifeguard = Path(__file__).resolve().parents[2] / "trust_profiles" / "managed_trust_profiles.json"
-    if from_lifeguard.exists():
-        return from_lifeguard
     return Path(__file__).resolve().parent / "trust_profiles" / "managed_trust_profiles.json"
 
 
