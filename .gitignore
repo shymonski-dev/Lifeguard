@@ -17,3 +17,7 @@ __pycache__/
 .pytest_cache/
 .DS_Store
 .claude/
+
+# Local governance material
+*.sqlite3*
+demo-release.key

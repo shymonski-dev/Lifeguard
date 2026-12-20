@@ -36,12 +36,22 @@ def check_distribution(dist: Path) -> None:
         env = dict(os.environ)
         env.pop("PYTHONPATH", None)
         code = (
+            "from lifeguard.trust_source_profiles import load_managed_trust_source_profiles; "
+            "ids = {x.profile_id for x in load_managed_trust_source_profiles()}; "
+            "assert {'legislation_united_kingdom_primary', 'legislation_european_union_primary', "
+            "'secure_code_review_primary', 'dependency_security_primary', 'runtime_incident_response_primary'} <= ids; "
             "from lifeguard.owasp_controls import evaluate_control_matrix_file; "
             "from lifeguard.container_images import DEFAULT_SANDBOX_IMAGE; "
             "assert evaluate_control_matrix_file().passed; "
             "assert '@sha256:' in DEFAULT_SANDBOX_IMAGE"
         )
         subprocess.run([str(python), "-I", "-c", code], cwd=root, env=env, check=True)
+        # Exercise the actual installed distribution, outside the source tree.
+        subprocess.run([
+            str(python), "-I", "-m", "lifeguard.reference_review", "demo",
+            "--case", str(project / "examples/legislative/case.json"),
+            "--output", str(root / "reference"),
+        ], cwd=root, env=env, check=True)
         spec = project / "examples/spec_local.json"
         key = root / "signing.key"
         key.write_bytes(os.urandom(32))

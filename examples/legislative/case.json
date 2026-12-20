@@ -1,0 +1,52 @@
+{
+  "scenario": "Synthetic support desk privacy notice",
+  "as_of": "2026-12-20",
+  "document": {
+    "id": "NOTICE-001",
+    "revision": 1,
+    "clause": "Section 4",
+    "text": "We keep support tickets for 12 months after closure."
+  },
+  "schedule": {
+    "id": "SUPPORT-01",
+    "months_after_closure": 12
+  },
+  "sources": [
+    {
+      "jurisdiction": "United Kingdom",
+      "url": "https://www.legislation.gov.uk/eur/2016/679/body/data.html",
+      "reference": "UK GDPR, Article 13(2)(a)",
+      "summary": "Identify the storage period or, if that is not possible, the criteria for determining it.",
+      "checked_on": "2026-12-19",
+      "applies_from": "2026-01-01",
+      "applies_until": "2026-12-31"
+    },
+    {
+      "jurisdiction": "United Kingdom",
+      "url": "https://ico.org.uk/for-organisations/uk-gdpr-guidance-and-resources/individual-rights/the-right-to-be-informed/what-privacy-information-should-we-provide/",
+      "reference": "ICO, What privacy information should we provide? Retention periods",
+      "summary": "Explain how long information is kept or how the duration is decided.",
+      "checked_on": "2026-12-19",
+      "applies_from": "2026-01-01",
+      "applies_until": "2026-12-31"
+    },
+    {
+      "jurisdiction": "European Union",
+      "url": "https://commission.europa.eu/law/law-topic/data-protection/information-business-and-organisations/obligations_en",
+      "reference": "European Commission, Obligations, information for individuals",
+      "summary": "Explain the length of time for which data will be stored.",
+      "checked_on": "2026-12-19",
+      "applies_from": "2026-01-01",
+      "applies_until": "2026-12-31"
+    },
+    {
+      "jurisdiction": "European Union",
+      "url": "https://www.edpb.europa.eu/sme/be-compliant/respect-individuals-rights_en",
+      "reference": "EDPB, Respect individuals’ rights, right to information",
+      "summary": "Make required information understandable, accessible and complete.",
+      "checked_on": "2026-12-19",
+      "applies_from": "2026-01-01",
+      "applies_until": "2026-12-31"
+    }
+  ]
+}

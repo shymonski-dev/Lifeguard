@@ -31,6 +31,8 @@ from .live_intelligence import (
 )
 from .policy_compiler import CompiledPolicy, compile_policy
 from .runtime_policy_middleware import PolicyExecutionMiddleware
+from .governance import check_review
+from .source_evidence import collect
 from .spec_schema import AgentSpec, ConfigValidationError, LiveDataSettings, evaluate_spec_quality
 from .threat_model import validate_policy_against_threats
 
@@ -61,7 +63,9 @@ class VerificationPipeline:
         repo_path: Path | None = None,
         intelligence_client: LiveIntelligenceClient | None = None,
         policy_middleware: PolicyExecutionMiddleware | None = None,
+        reviewer_signers: Path | None = None,
     ) -> None:
+        self.reviewer_signers = reviewer_signers
         self.evidence_store = evidence_store
         self.adapter_layer = adapter_layer or LifeguardExtractsAdapterLayer()
         self.repo_path = repo_path
@@ -476,6 +480,28 @@ class VerificationPipeline:
 
     def _check_legislative_review(self, spec: AgentSpec) -> CheckResult:
         settings = spec.legislative_review
+        existing = resolve_legislative_review_artifacts(spec=spec, evidence_path=self.evidence_store.path)
+        if settings.enabled and (settings.review_mode == "uk_eu_reference" or (
+            settings.require_human_decision and existing.pack_path.exists()
+        )):
+            files = resolve_legislative_review_artifacts(spec=spec, evidence_path=self.evidence_store.path)
+            details = {"mode": settings.review_mode}
+            try:
+                pack = load_json_file(files.pack_path)
+                if not isinstance(pack, dict):
+                    raise LegislativeReviewError("Invalid frozen review.")
+                details["pack_sha256"] = payload_sha256(pack)
+                if not files.decision_path.is_file():
+                    raise LegislativeReviewError("Missing reviewer decision.")
+                decision = load_json_file(files.decision_path)
+                check_review(spec, pack, decision, self.reviewer_signers)
+            except (OSError, ValueError, KeyError, TypeError) as exc:
+                details["reason"] = str(exc)
+                self.evidence_store.append("legislative_review_gate", "fail", details)
+                return CheckResult("legislative_review_gate", False, str(exc))
+            details.update(review_id=decision["review_id"], reviewed_by=decision["reviewed_by"])
+            self.evidence_store.append("legislative_review_gate", "pass", details)
+            return CheckResult("legislative_review_gate", True, "Signed legislative decision verified.")
         if not settings.enabled:
             result = CheckResult(
                 name="legislative_review_gate",
@@ -495,6 +521,7 @@ class VerificationPipeline:
             self.evidence_store.append(result.name, "fail", {"enabled": True, "reason": "missing_jurisdictions"})
             return result
 
+        target_date = spec.legal_context.compliance_target_date.strip() or datetime.now(timezone.utc).date().isoformat()
         jurisdiction_reports: list[tuple[str, LiveDataReport]] = []
         jurisdiction_errors: list[dict[str, str]] = []
 
@@ -520,7 +547,6 @@ class VerificationPipeline:
                 )
                 continue
 
-            target_date = spec.legal_context.compliance_target_date.strip() or "2026-08-02"
             use_statement = spec.legal_context.intended_use.strip() or spec.description.strip()
             query_parts = [
                 f"{jurisdiction} legal and regulatory obligations",
@@ -613,120 +639,33 @@ class VerificationPipeline:
             spec=spec,
             jurisdiction_reports=tuple(jurisdiction_reports),
         )
+        pack["assessment_date"] = target_date
         if jurisdiction_errors:
             pack["jurisdiction_errors"] = jurisdiction_errors
-        pack_sha256 = payload_sha256(pack)
+        if settings.require_human_decision:
+            try:
+                collect(spec, pack)
+                if not pack["eligible"]:
+                    raise LegislativeReviewError("Jurisdiction evidence incomplete.")
+                artifacts.pack_path.parent.mkdir(parents=True, exist_ok=True)
+                with artifacts.pack_path.open("x", encoding="utf-8") as handle:
+                    json.dump(pack, handle, indent=2)
+                if not artifacts.decision_path.exists():
+                    template = build_legislative_decision_template(
+                        spec=spec, pack_sha256=payload_sha256(pack), jurisdictions=jurisdictions)
+                    with artifacts.decision_path.open("x", encoding="utf-8") as handle:
+                        json.dump(template, handle, indent=2)
+                message = "Frozen evidence requires a signed registered decision."
+                self.evidence_store.append("legislative_review.pack.created", "pass",
+                                           {"pack_sha256": payload_sha256(pack)})
+            except (OSError, ValueError) as exc:
+                message = str(exc)
+            self.evidence_store.append("legislative_review_gate", "fail", {"reason": message})
+            return CheckResult("legislative_review_gate", False, message)
 
         artifacts.pack_path.parent.mkdir(parents=True, exist_ok=True)
         artifacts.pack_path.write_text(json.dumps(pack, indent=2) + "\n", encoding="utf-8")
-        self.evidence_store.append(
-            "legislative_review.pack.created",
-            "pass",
-            {
-                "pack_path": artifacts.pack_path,
-                "pack_sha256": pack_sha256,
-                "jurisdiction_count": len(jurisdictions),
-                "report_count": len(jurisdiction_reports),
-            },
-        )
-
-        if settings.require_human_decision:
-            if not artifacts.decision_path.exists():
-                template = build_legislative_decision_template(
-                    spec=spec,
-                    pack_sha256=pack_sha256,
-                    jurisdictions=jurisdictions,
-                )
-                artifacts.decision_path.parent.mkdir(parents=True, exist_ok=True)
-                artifacts.decision_path.write_text(
-                    json.dumps(template, indent=2) + "\n",
-                    encoding="utf-8",
-                )
-                self.evidence_store.append(
-                    "legislative_review.decision.checked",
-                    "fail",
-                    {
-                        "decision_path": artifacts.decision_path,
-                        "reason": "missing_decision_file",
-                        "template_created": True,
-                    },
-                )
-                result = CheckResult(
-                    name="legislative_review_gate",
-                    passed=False,
-                    message=f"Legislative decision file is required: {artifacts.decision_path}",
-                )
-                self.evidence_store.append(
-                    result.name,
-                    "fail",
-                    {
-                        "enabled": True,
-                        "decision_path": artifacts.decision_path,
-                        "pack_path": artifacts.pack_path,
-                        "pack_sha256": pack_sha256,
-                    },
-                )
-                return result
-
-            try:
-                decision_payload = load_json_file(artifacts.decision_path)
-                decision = validate_legislative_decision(
-                    payload=decision_payload,
-                    spec=spec,
-                    required_jurisdictions=jurisdictions,
-                )
-            except LegislativeReviewError as exc:
-                self.evidence_store.append(
-                    "legislative_review.decision.checked",
-                    "fail",
-                    {
-                        "decision_path": artifacts.decision_path,
-                        "error": str(exc),
-                    },
-                )
-                result = CheckResult(
-                    name="legislative_review_gate",
-                    passed=False,
-                    message=str(exc),
-                )
-                self.evidence_store.append(result.name, "fail", {"enabled": True, "error": str(exc)})
-                return result
-
-            if decision.get("decision") != "accept":
-                message = (
-                    "Legislative decision must be accept to pass verification. "
-                    f"Found decision={decision.get('decision')!r}."
-                )
-                self.evidence_store.append(
-                    "legislative_review.decision.checked",
-                    "fail",
-                    {
-                        "decision_path": artifacts.decision_path,
-                        "decision": decision.get("decision"),
-                        "reviewed_by": decision.get("reviewed_by"),
-                        "review_id": decision.get("review_id"),
-                        "reviewed_at": decision.get("reviewed_at"),
-                    },
-                )
-                result = CheckResult(
-                    name="legislative_review_gate",
-                    passed=False,
-                    message=message,
-                )
-                self.evidence_store.append(result.name, "fail", {"enabled": True, "decision": decision.get("decision")})
-                return result
-
-            self.evidence_store.append(
-                "legislative_review.decision.checked",
-                "pass",
-                {
-                    "decision_path": artifacts.decision_path,
-                    "decision": decision.get("decision"),
-                    "reviewed_by": decision.get("reviewed_by"),
-                    "review_id": decision.get("review_id"),
-                    "reviewed_at": decision.get("reviewed_at"),
-                },
-            )
+        self.evidence_store.append("legislative_review.pack.created", "pass", {"pack_sha256": payload_sha256(pack)})
 
         intelligence_ok = not jurisdiction_errors and len(jurisdiction_reports) == len(jurisdictions)
         if not intelligence_ok:

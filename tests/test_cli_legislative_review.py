@@ -108,7 +108,7 @@ def _spec() -> AgentSpec:
     )
 
 
-def test_cli_legislative_review_creates_decision_template(tmp_path, monkeypatch, capsys) -> None:
+def test_cli_legislative_review_creates_decision_template(tmp_path, monkeypatch, capsys, live_decision) -> None:
     _clear_guard_env(monkeypatch)
     spec_path = tmp_path / "spec.json"
     evidence_path = tmp_path / "events.jsonl"
@@ -141,7 +141,7 @@ def test_cli_legislative_review_creates_decision_template(tmp_path, monkeypatch,
     assert tmp_path.joinpath("legislative_review_decision.json").exists()
 
 
-def test_cli_legislative_review_passes_with_accept_decision(tmp_path, monkeypatch, capsys) -> None:
+def test_cli_legislative_review_passes_with_accept_decision(tmp_path, monkeypatch, capsys, live_decision) -> None:
     _clear_guard_env(monkeypatch)
     spec = _spec()
     spec_path = tmp_path / "spec.json"
@@ -173,17 +173,7 @@ def test_cli_legislative_review_passes_with_accept_decision(tmp_path, monkeypatc
     capsys.readouterr()
 
     decision_path = tmp_path / "legislative_review_decision.json"
-    decision_payload = json.loads(decision_path.read_text(encoding="utf-8"))
-    decision_payload.update(
-        {
-            "decision": "accept",
-            "reviewed_by": "compliance-reviewer",
-            "review_id": "leg-approval-001",
-            "reviewed_at": "2026-02-17T00:00:00+00:00",
-            "notes": "Reviewed and approved for administrative use.",
-        }
-    )
-    decision_path.write_text(json.dumps(decision_payload, indent=2) + "\n", encoding="utf-8")
+    live_decision()
 
     second_code = main(
         [

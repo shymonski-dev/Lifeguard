@@ -15,6 +15,7 @@ from .legislative_review import (
     validate_legislative_decision,
 )
 from .owasp_controls import evaluate_control_matrix_file
+from .governance import check_review, verify_operator
 from .release_anchor import compute_release_anchor_payload, sha256_file, sha256_json
 from .sigstore_signing import (
     SigstoreConfigurationError,
@@ -274,6 +275,7 @@ def verify_compliance_pack(
     pack_dir: str | Path,
     signing_key_file: str | Path | None = None,
     sigstore_command_runner=default_sigstore_command_runner,
+    reviewer_signers: Path | None = None,
 ) -> CompliancePackVerificationReport:
     root = Path(pack_dir)
     failures: list[str] = []
@@ -404,7 +406,7 @@ def verify_compliance_pack(
             )
         )
         failures.extend(_verify_control_matrix(root=root, manifest=manifest))
-        failures.extend(_verify_legislative_review(root=root, manifest=manifest))
+        failures.extend(_verify_legislative_review(root=root, manifest=manifest, reviewer_signers=reviewer_signers))
 
     return CompliancePackVerificationReport(
         passed=not failures,
@@ -539,7 +541,9 @@ def _verify_control_matrix(*, root: Path, manifest: dict[str, Any]) -> list[str]
     return failures
 
 
-def _verify_legislative_review(*, root: Path, manifest: dict[str, Any]) -> list[str]:
+def _verify_legislative_review(
+    *, root: Path, manifest: dict[str, Any], reviewer_signers: Path | None = None,
+) -> list[str]:
     failures: list[str] = []
     legislative = manifest.get("legislative_review", {})
     if not isinstance(legislative, dict):
@@ -571,12 +575,26 @@ def _verify_legislative_review(*, root: Path, manifest: dict[str, Any]) -> list[
 
     try:
         raw_decision = load_json_file(decision_path)
+        if legislative.get("operator_receipt") or spec.legislative_review.review_mode == "uk_eu_reference" or (
+            isinstance(raw_decision, dict) and raw_decision.get("version") == 3
+        ):
+            pack = load_json_file(pack_path)
+            if (pack != legislative.get("pack") or raw_decision != legislative.get("decision")
+                    or load_json_file(root / "agent_spec.json") != agent_spec_payload):
+                return ["Reference artifacts differ from the signed release manifest."]
+            if pack.get("version") == 2 and raw_decision.get("version") == 2:
+                # Historical offline receipts predate operator signatures. Never used for new releases.
+                from .governance import authenticate_legacy
+                authenticate_legacy(agent_spec_payload, pack, raw_decision, reviewer_signers)
+            else:
+                signed_at = verify_operator(legislative.get("operator_receipt"), raw_decision, reviewer_signers)
+                check_review(spec, pack, raw_decision, reviewer_signers, historical_at=signed_at)
         decision = validate_legislative_decision(
             payload=raw_decision,
             spec=spec,
             required_jurisdictions=tuple(spec.legal_context.jurisdictions),
         )
-    except LegislativeReviewError as exc:
+    except (OSError, ValueError, KeyError, TypeError) as exc:
         failures.append(str(exc))
         return failures
 

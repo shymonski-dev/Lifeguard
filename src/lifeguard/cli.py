@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 from pathlib import Path
 
 from .adapters import (
@@ -12,6 +13,7 @@ from .adapters import (
 )
 from .adversarial_reports import summarize_adversarial_history
 from .compliance_pack import verify_compliance_pack
+from .evidence_store import EvidenceStore
 from .dashboard import write_dashboard
 from .langgraph_runtime import (
     LangGraphRuntimeError,
@@ -1109,6 +1111,30 @@ def main(argv: list[str] | None = None) -> int:
     parser = _build_parser()
     args = parser.parse_args(argv)
 
+    if args.command not in {"verify", "legislative-review", "release", "compliance-pack-verify"}:
+        return _dispatch(args, parser)
+    location = getattr(args, "evidence", None)
+    audit_path = os.getenv("LIFEGUARD_AUDIT_LOG") or (
+        str(Path(location).parent / "governance-events.jsonl") if location
+        else "validation/governance-events.jsonl"
+    )
+    try:
+        audit = EvidenceStore(audit_path)
+        event = "governance." + args.command
+        audit.append(event, "start", {})
+        try:
+            result = _dispatch(args, parser)
+        except (ValueError, OSError, KeyError, TypeError, RuntimeError) as exc:
+            audit.append(event, "fail", {"category": type(exc).__name__})
+            raise
+        audit.append(event, "pass" if result == 0 else "fail", {"exit_code": result})
+        return result
+    except (ValueError, OSError, KeyError, TypeError, RuntimeError) as exc:
+        print(json.dumps({"passed": False, "error": str(exc)}))
+        return 1
+
+
+def _dispatch(args, parser) -> int:
     if args.command == "init":
         return _cmd_init(
             path=args.path,
