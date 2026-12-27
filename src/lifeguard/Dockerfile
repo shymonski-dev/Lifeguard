@@ -1,2 +1,2 @@
 # Shared tool/gateway image pin. Dependabot updates this digest; no local build is required.
-FROM cgr.dev/chainguard/python:latest-dev@sha256:c0762e152bcd40a4e5320124fc00634cbaf170f9a76b52bde279801f0aad77cd
+FROM cgr.dev/chainguard/python:latest-dev@sha256:4c61dd87ad071360d0e20300b582792acdf241620ca7ff2e94d9906ef783fb98
